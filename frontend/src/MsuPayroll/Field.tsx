@@ -20,8 +20,8 @@ export function TextField({ label, labelClassName, hint, error, icon, className,
       </label>
       <div className="relative">
         {icon && (
-          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none flex items-center justify-center">
-            <Icon name={icon} size={18} />
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none flex items-center justify-center">
+            <Icon name={icon} size={17} />
           </span>
         )}
         <input
@@ -30,16 +30,16 @@ export function TextField({ label, labelClassName, hint, error, icon, className,
           aria-describedby={describedBy}
           {...rest}
           className={clsx(
-            'w-full h-12 rounded-xl bg-white border text-sm text-slate-900 placeholder:text-slate-400 px-3.5 outline-none transition-colors',
-            icon && 'pl-11',
+            'w-full h-10 rounded-control bg-surface border text-sm text-text placeholder:text-text-muted/70 px-3 outline-none transition-colors',
+            icon && 'pl-10',
             error
               ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/20'
-              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20',
+              : 'border-border-strong hover:border-primary/60 focus:border-primary focus:ring-2 focus:ring-primary/15',
           )}
         />
       </div>
       {hint && !error && (
-        <p id={`${id}-hint`} className="mt-1.5 text-xs text-slate-500">
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-text-muted">
           {hint}
         </p>
       )}
@@ -70,8 +70,8 @@ export function PasswordField({
         {label}
       </label>
       <div className="relative flex items-center">
-        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none flex items-center justify-center z-10">
-          <Icon name="lock" size={18} />
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none flex items-center justify-center z-10">
+          <Icon name="lock" size={17} />
         </span>
         <input
           id={id}
@@ -81,10 +81,10 @@ export function PasswordField({
           aria-invalid={!!error || undefined}
           aria-describedby={describedBy}
           className={clsx(
-            'w-full h-12 rounded-xl bg-white border text-sm text-slate-900 placeholder:text-slate-400 pl-11 pr-11 outline-none transition-colors',
+            'w-full h-10 rounded-control bg-surface border text-sm text-text placeholder:text-text-muted/70 pl-10 pr-10 outline-none transition-colors',
             error
               ? 'border-danger focus:border-danger focus:ring-2 focus:ring-danger/20'
-              : 'border-slate-300 hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20',
+              : 'border-border-strong hover:border-primary/60 focus:border-primary focus:ring-2 focus:ring-primary/15',
           )}
         />
         <button
@@ -97,13 +97,13 @@ export function PasswordField({
           tabIndex={-1}
           aria-pressed={show}
           aria-label={show ? 'Hide password' : 'Show password'}
-          className="absolute right-2 top-1/2 -translate-y-1/2 size-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer transition-colors z-20 focus:outline-none"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 size-8 flex items-center justify-center rounded-control text-text-muted hover:text-text cursor-pointer transition-colors z-20 focus:outline-none"
         >
-          <Icon name={show ? 'eyeOff' : 'eye'} size={18} />
+          <Icon name={show ? 'eyeOff' : 'eye'} size={17} />
         </button>
       </div>
       {hint && !error && (
-        <p id={`${id}-hint`} className="mt-1.5 text-xs text-slate-500">
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-text-muted">
           {hint}
         </p>
       )}

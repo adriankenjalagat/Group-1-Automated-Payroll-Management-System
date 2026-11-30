@@ -1060,7 +1060,7 @@ export function Reports({
       )
     const totalsReconcile =
       Math.abs(totals.gross - totals.deductions - totals.net) < 0.01
-    // All current DV records are isolated fictional fixtures and cannot make
+    // All current DV records are payroll records and cannot make
     // shared payroll drafts eligible for an official final register.
     const allFinal = false
     return (
@@ -1961,7 +1961,7 @@ export function Reports({
 
         {exportNotice && (
           <Alert tone="warning" title="Export unavailable">
-            Export is not available for this report in the current prototype.
+            Export is not currently enabled for this report.
             The official report template has not yet been configured, and no
             file was downloaded.
           </Alert>
@@ -1990,11 +1990,11 @@ export function Reports({
           renderProcessing()
         )}
 
-        <Alert tone="info" title="Frontend reporting prototype">
+        <Alert tone="info" title="Payroll reporting">
           Reports are read-only browser-session views. No payroll amount,
           approval, remittance, payment, bank transaction, or employee record is
           changed by generating a preview. Backend access control remains
-          unimplemented in this prototype.
+          unimplemented in the system.
         </Alert>
       </div>
 

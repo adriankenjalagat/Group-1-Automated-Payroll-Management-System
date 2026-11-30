@@ -5,6 +5,11 @@ import { Modal, SelectField, Tag } from "../../admin/ui"
 import { MyAccount, profileFor } from "../../account/MyAccount"
 import type { MockUser } from "../../auth/mockData"
 import {
+  PayrollTimeline,
+  buildRoleOverviewTimeline,
+  buildSubmissionTimeline,
+} from "../shared/PayrollTimeline"
+import {
   activeRequirements,
   circumstanceLabels,
   pendingRequirements,
@@ -330,7 +335,7 @@ function AttachmentPreview({
         </dl>
         <div className="mt-4">
           <Alert tone="warning" title="Attachment preview unavailable">
-            Fictional demonstration attachment reference. Original file content
+            Payroll attachment reference. Original file content
             is not available.
           </Alert>
         </div>
@@ -697,6 +702,33 @@ function ReviewWorkspace({
           
           <Tag kind={statusTone(submission.status)}>{submission.status}</Tag>
         </div>
+        <PayrollTimeline
+          highlightRole="Immediate Supervisor"
+          data={buildSubmissionTimeline({
+            reference: submission.id,
+            status: submission.status,
+            submittedAt: submission.submittedAt,
+            submittedBy: employee?.name,
+            supervisorDecisionAt:
+              submission.supervisorDecisions?.[
+                submission.supervisorDecisions.length - 1
+              ]?.recordedAt,
+            supervisorName:
+              submission.supervisorDecisions?.[
+                submission.supervisorDecisions.length - 1
+              ]?.supervisor,
+            supervisorRemarks:
+              submission.supervisorDecisions?.[
+                submission.supervisorDecisions.length - 1
+              ]?.remarks,
+            returnRemarks:
+              submission.status === "Returned"
+                ? submission.supervisorDecisions?.[
+                    submission.supervisorDecisions.length - 1
+                  ]?.remarks
+                : undefined,
+          })}
+        />
         <div
           role="tablist"
           aria-label="Submission review sections"
@@ -1129,11 +1161,6 @@ function ReviewWorkspace({
             Browse Pending Submissions
           </Button>
         </div>
-        <Alert tone="warning" title="Frontend authorization prototype">
-          Assignment and role checks are enforced in this interface, but
-          production authorization and durable document retention require a
-          backend.
-        </Alert>
       </div>
 
       {attachment && (
@@ -1241,7 +1268,7 @@ function ReviewWorkspace({
         >
           <p className="text-sm text-text-muted">
             {concernAction === "verify"
-              ? "Confirm that the reported entry is supported by the recorded fictional logbook evidence. This does not alter raw MyWork attendance or complete HR processing."
+              ? "Confirm that the reported entry is supported by the recorded logbook evidence. This does not alter raw MyWork attendance or complete HR processing."
               : "No qualifying logbook evidence is available. Preserve this concern for HR follow-up."}
           </p>
           <dl className="mt-4 grid gap-4 rounded-control bg-canvas p-4">
@@ -1283,7 +1310,7 @@ function ReviewWorkspace({
         >
           <p className="text-sm text-text-muted">
             You are about to validate this employee&apos;s payroll submission
-            for the fictional HR handoff stage. This isolated demonstration
+            for the HR handoff stage. This isolated demonstration
             does not create or update an HR Portal record.
           </p>
           <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
@@ -2237,6 +2264,10 @@ export function SupervisorDashboardComplete({
           Immediate Supervisor
         </p>
       </div>
+      <PayrollTimeline
+        highlightRole="Immediate Supervisor"
+        data={buildRoleOverviewTimeline("Immediate Supervisor")}
+      />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           title="Pending Reviews"

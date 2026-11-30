@@ -23,7 +23,7 @@ export function PlannedModule({ title, description, icon }: { title: string; des
           </span>
         </div>
         <h2 className="text-base font-semibold mt-6">This module is not available yet</h2>
-        <p className="text-sm text-text-muted mt-1 max-w-sm text-pretty">It will be implemented in a later iteration. Nothing on this screen is functional in this prototype.</p>
+        <p className="text-sm text-text-muted mt-1 max-w-sm text-pretty">It will be implemented in a later iteration. Nothing on this screen is functional in the system.</p>
       </section>
     </div>
   )

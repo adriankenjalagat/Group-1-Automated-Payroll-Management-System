@@ -1,143 +1,137 @@
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 
-  --color-primary: #2a276e;
-  --color-primary-hover: #35318a;
-  --color-deep: #0f0e2e;
-  --color-accent: #f6e70b;
-  --color-accent-hover: #ffef3d;
-  --color-on-accent: #0f0e2e;
+  /* Formal Institutional Navy & Neutral Slate Palette */
+  --color-primary: #1b365d;
+  --color-primary-hover: #142847;
+  --color-deep: #0f172a;
+  --color-accent: #1b365d;
+  --color-accent-hover: #254778;
+  --color-on-accent: #ffffff;
 
   --color-surface: #ffffff;
-  --color-canvas: #f4f4fa;
-  --color-border: #d9d8ea;
-  --color-border-strong: #8d8bb5;
-  --color-text: #0f0e2e;
-  --color-text-muted: #55547a;
+  --color-canvas: #f8fafc;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
   --color-on-primary: #ffffff;
-  --color-on-primary-muted: #c9c8e6;
+  --color-on-primary-muted: #cbd5e1;
 
-  --color-success: #0f6b3f;
-  --color-success-soft: #e3f4ea;
-  --color-danger: #b3261e;
-  --color-danger-soft: #fde8e6;
-  --color-warning: #7a5a00;
-  --color-warning-soft: #fff6c2;
-  --color-info-soft: #e8e8f7;
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-info-soft: #eff6ff;
 
-  --color-blue-1: #0f0e2e;
-  --color-blue-2: #2a276e;
-  --color-blue-3: #3b4aa8;
-  --color-blue-4: #1f5fbf;
+  --color-blue-1: #0f172a;
+  --color-blue-2: #1b365d;
+  --color-blue-3: #1e3a5f;
+  --color-blue-4: #254778;
 
-  --color-payroll-card: #171442;
-  --color-payroll-panel: #121032;
-  --color-payroll-border: #302a79;
-  --color-payroll-secondary: #b7b5ff;
-  --color-payroll-action: #ffe600;
-  --color-payroll-warning: #ffc629;
-  --color-payroll-warning-panel: #302506;
-  --color-payroll-warning-border: #66500b;
-  --color-payroll-badge: #28216c;
-  --color-payroll-warning-badge: #382b04;
+  --color-payroll-card: #0f172a;
+  --color-payroll-panel: #1e293b;
+  --color-payroll-border: #334155;
+  --color-payroll-secondary: #94a3b8;
+  --color-payroll-action: #1b365d;
+  --color-payroll-warning: #d97706;
+  --color-payroll-warning-panel: #451a03;
+  --color-payroll-warning-border: #78350f;
+  --color-payroll-badge: #1e293b;
+  --color-payroll-warning-badge: #451a03;
 
-  --radius-control: 0.625rem;
-  --radius-card: 1.25rem;
-  --radius-payroll: 1.75rem;
-  --radius-payroll-panel: 1.125rem;
-  --radius-payroll-button: 1.0625rem;
+  /* Crisp Executive Geometry */
+  --radius-control: 0.375rem;
+  --radius-card: 0.5rem;
+  --radius-payroll: 0.75rem;
+  --radius-payroll-panel: 0.5rem;
+  --radius-payroll-button: 0.375rem;
   --spacing-payroll-warning: 7.8125rem;
-  --text-payroll-title: 2.625rem;
-  --shadow-card: 0 24px 60px -24px rgb(15 14 46 / 0.35);
+  --text-payroll-title: 2rem;
+  --shadow-card: 0 1px 3px 0 rgb(15 23 42 / 0.08), 0 1px 2px -1px rgb(15 23 42 / 0.06);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
   body {
     background: var(--color-canvas);
     color: var(--color-text);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   :focus-visible {
-    outline: 3px solid var(--color-primary);
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
   .on-dark :focus-visible {
-    outline-color: var(--color-accent);
+    outline-color: #60a5fa;
   }
 }
 
 @layer utilities {
   .glass-card {
-    background: rgb(255 255 255 / 0.82);
-    backdrop-filter: blur(24px) saturate(160%);
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
-    border: 1px solid rgb(255 255 255 / 0.55);
-    box-shadow: 0 24px 60px -20px rgb(15 14 46 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.6);
+    background: rgb(255 255 255 / 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--color-border);
+    box-shadow: 0 10px 25px -5px rgb(15 23 42 / 0.15), 0 4px 10px -6px rgb(15 23 42 / 0.1);
   }
   .glass-panel {
-    background: rgb(255 255 255 / 0.1);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgb(255 255 255 / 0.2);
+    background: rgb(255 255 255 / 0.07);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgb(255 255 255 / 0.14);
   }
   .bg-animated {
-    background: linear-gradient(120deg, var(--color-blue-1), var(--color-blue-2), var(--color-blue-3), var(--color-blue-4), var(--color-blue-2), var(--color-blue-1));
-    background-size: 300% 300%;
-    animation: blue-shift 18s ease-in-out infinite;
+    background: linear-gradient(135deg, #0f172a 0%, #1b365d 50%, #0f172a 100%);
   }
 }
 
-@keyframes blue-shift {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bg-animated { animation: none; }
-}
-
-/* Administrator portal: dark theme and elevation. Scoped to .dark so the sign-in flow is untouched. */
+/* Executive Dark Slate Theme */
 .dark {
   color-scheme: dark;
-  --color-primary: #b4b2ff;
-  --color-primary-hover: #d0cfff;
-  --color-on-primary: #0f0e2e;
-  --color-canvas: #0a0a1f;
-  --color-surface: #14143a;
-  --color-border: #2a2a58;
-  --color-border-strong: #5a5a96;
-  --color-text: #ededff;
-  --color-text-muted: #aeaed6;
-  --color-success: #5fe0a0;
-  --color-success-soft: #0f2e20;
-  --color-danger: #ff9a92;
-  --color-danger-soft: #3a1618;
-  --color-warning: #f2d467;
-  --color-warning-soft: #33290a;
-  --color-info-soft: #1f1f50;
+  --color-primary: #60a5fa;
+  --color-primary-hover: #93c5fd;
+  --color-on-primary: #0f172a;
+  --color-accent: #2563eb;
+  --color-accent-hover: #3b82f6;
+  --color-on-accent: #ffffff;
+  --color-canvas: #0b1120;
+  --color-surface: #111827;
+  --color-border: #1e293b;
+  --color-border-strong: #334155;
+  --color-text: #f1f5f9;
+  --color-text-muted: #94a3b8;
+  --color-success: #4ade80;
+  --color-success-soft: #052e16;
+  --color-danger: #f87171;
+  --color-danger-soft: #450a0a;
+  --color-warning: #fbbf24;
+  --color-warning-soft: #451a03;
+  --color-info-soft: #1e293b;
 }
 
 @layer utilities {
   .elevate {
-    box-shadow:
-      0 0 0 1px color-mix(in oklab, var(--color-text) 9%, transparent),
-      0 1px 2px -1px color-mix(in oklab, var(--color-text) 10%, transparent),
-      0 8px 24px -14px color-mix(in oklab, var(--color-deep) 45%, transparent);
+    border: 1px solid var(--color-border);
+    box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.05);
   }
   .payroll-period-card {
     --color-accent: var(--color-payroll-action);
     --color-accent-hover: var(--color-payroll-action);
-    --color-on-accent: var(--color-payroll-card);
+    --color-on-accent: #ffffff;
   }
 }
 
-/* My Payslips: print only the payslip, in a light theme, without app chrome. */
+/* Official Forms & Payslips: print only the document sheet in crisp light ink */
 @media print {
   body * { visibility: hidden; }
   .print-area, .print-area * { visibility: visible; }
@@ -147,15 +141,15 @@
     width: 100%;
     box-shadow: none;
     --color-surface: #ffffff;
-    --color-canvas: #f4f4fa;
-    --color-text: #0f0e2e;
-    --color-text-muted: #55547a;
-    --color-border: #d9d8ea;
-    --color-accent: #f6e70b;
-    --color-on-accent: #0f0e2e;
-    --color-success: #0f6b3f;
-    --color-success-soft: #e3f4ea;
+    --color-canvas: #f8fafc;
+    --color-text: #0f172a;
+    --color-text-muted: #475569;
+    --color-border: #cbd5e1;
+    --color-accent: #1b365d;
+    --color-on-accent: #ffffff;
+    --color-success: #15803d;
+    --color-success-soft: #f0fdf4;
     background: #ffffff;
-    color: #0f0e2e;
+    color: #0f172a;
   }
 }

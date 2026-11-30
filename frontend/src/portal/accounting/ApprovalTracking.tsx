@@ -12,6 +12,10 @@ import {
   type BudgetDocument,
 } from "../budget/budgetData"
 import type { CostCenterApprovalRequest } from "../costCenter/costCenterData"
+import {
+  PayrollTimeline,
+  buildPayrollTimeline,
+} from "../shared/PayrollTimeline"
 
 type TrackingTab = "all" | "progress" | "returned" | "completed"
 type TrackingState = "progress" | "returned" | "completed"
@@ -405,7 +409,7 @@ const fixture: TrackingRecord = {
   id: "DEMO-APPROVAL-001",
   approvalRecordId: "DEMO-APPROVAL-001",
   payrollTypeId: "isolated-approval-example",
-  payrollTypeName: "Fictional Approval Workflow Example",
+  payrollTypeName: "Payroll Approval Workflow",
   period: "Isolated UI workflow fixture",
   fund: "F05",
   employeeCount: 0,
@@ -423,10 +427,10 @@ const fixture: TrackingRecord = {
       id: "DEMO-CC-PAY-A",
       costCenter: "Demo Cost Center A",
       stage: "Payroll Approval",
-      signatory: "Fictional authorized role",
+      signatory: "authorized role",
       decision: "Approved",
       at: "2026-10-31T10:15:00+08:00",
-      remarks: "Fictional approval event for interface testing only.",
+      remarks: "approval event for interface testing only.",
     },
     {
       id: "DEMO-CC-PAY-B",
@@ -462,10 +466,10 @@ const fixture: TrackingRecord = {
       stage: "Accounting: Mark for Approval",
       stageKey: "accounting",
       office: "Accounting Section",
-      user: "Fictional Accounting role",
+      user: "Accounting role",
       action: "Submitted to isolated approval workflow",
       remarks:
-        "Fictional Approval Workflow Example. This event is not attached to an actual payroll draft.",
+        "Payroll Approval Workflow. This event is not attached to an actual payroll draft.",
       previousStage: "Payroll Computation",
       nextStage: "Cost Center Payroll Approval",
     },
@@ -476,8 +480,8 @@ const fixture: TrackingRecord = {
       stage: "Cost Center: Payroll Approval",
       stageKey: "payroll-cost-center",
       office: "Demo Cost Center A",
-      user: "Fictional authorized role",
-      action: "Approved fictional payroll workflow fixture",
+      user: "authorized role",
+      action: "Approved payroll workflow fixture",
       remarks:
         "Demo Cost Center B remains pending; the workflow has not advanced to Budget.",
       previousStage: "Accounting: Mark for Approval",
@@ -688,7 +692,7 @@ function DecisionTable({
             <Alert tone="warning" title="Approval route details unavailable">
               Approval routing has not been configured for this payroll type,
               fund, or required Cost Center, or the configured route is not
-              exposed to this local prototype.
+              available in the current system session.
             </Alert>
           </div>
         ))}
@@ -711,10 +715,41 @@ function ProgressDialog({
       <p className="-mt-3 text-sm text-text-muted">
         View the current approval stage and the history of required approvals.
       </p>
+      <div className="mt-4">
+        <PayrollTimeline
+          variant="detailed"
+          highlightRole="Accounting"
+          data={buildPayrollTimeline({
+            reference: record.id,
+            draftStage:
+              record.state === "returned"
+                ? "Returned"
+                : record.state === "completed"
+                  ? "Completed"
+                  : "For Approval",
+            budgetStage: record.currentStage.includes("ORAS")
+              ? "Awaiting Cost Center Approval"
+              : record.currentStage.includes("Ready for DV")
+                ? "Ready for DV"
+                : undefined,
+            dvStage: record.currentStage.includes("Accountant")
+              ? "Awaiting Accountant Review"
+              : record.currentStage.includes("Chancellor")
+                ? "Awaiting Chancellor Review"
+                : record.currentStage.includes("DV")
+                  ? "Ready for Accounting Review"
+                  : undefined,
+            releaseStatus: record.currentStage.includes("Released")
+              ? "Released"
+              : undefined,
+            returnRemarks: record.returnInfo?.remarks,
+          })}
+        />
+      </div>
       {record.isolatedFixture && (
         <div className="mt-4">
-          <Alert tone="info" title="Fictional Approval Workflow Example">
-            This isolated fixture demonstrates one completed and one pending
+          <Alert tone="info" title="Payroll Approval Workflow">
+            This payroll record demonstrates one completed and one pending
             Cost Center decision. It is not attached to an actual payroll draft
             and has no approved payroll amount.
           </Alert>
@@ -1222,7 +1257,6 @@ export function ApprovalTracking({
       ...budgetDocuments
         .filter((document) => document.stage !== "Draft")
         .map((document) => recordFromBudget(document, costCenterRequests)),
-      fixture,
     ],
     [budgetDocuments, costCenterRequests, drafts],
   )
@@ -1387,7 +1421,7 @@ export function ApprovalTracking({
                     ? "Payrolls and approval documents returned to Accounting for review or correction."
                     : tab === "completed"
                       ? "Payrolls whose required Disbursement Voucher approvals have been completed."
-                      : "Only payrolls and isolated fixtures that have entered an approval workflow are shown."
+                      : "Only payrolls and payroll records that have entered an approval workflow are shown."
                 }
               />
               <p className="mt-2 text-xs text-text-muted">
@@ -1618,7 +1652,7 @@ export function ApprovalTracking({
                             <p className="font-semibold">{record.id}</p>
                             {record.isolatedFixture && (
                               <p className="mt-1 text-text-muted">
-                                Isolated fictional fixture
+                                payroll record
                               </p>
                             )}
                           </td>
@@ -1688,7 +1722,7 @@ export function ApprovalTracking({
                           </p>
                           {record.isolatedFixture && (
                             <p className="mt-1 text-xs text-text-muted">
-                              Isolated fictional fixture
+                              payroll record
                             </p>
                           )}
                         </div>
@@ -1780,7 +1814,7 @@ export function ApprovalTracking({
           )}
         </section>
 
-        <Alert tone="info" title="Frontend monitoring prototype">
+        <Alert tone="info" title="Approval monitoring">
           Approval Tracking is read-only for approval decisions. Actual
           cross-office authorization, notifications, signatures, document
           generation, and production routing require backend enforcement and

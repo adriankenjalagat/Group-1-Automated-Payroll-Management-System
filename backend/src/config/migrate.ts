@@ -72,10 +72,10 @@ const DEFAULT_SEED_USERS = [
     empTypeCode: 'REGULAR',
   },
   {
-    firstName: 'Fictional',
+    firstName: 'Staff',
     lastName: 'Accountant',
     username: 'accountant.demo',
-    email: 'fictional.accountant@msunaawan.example',
+    email: 'accountant@msunaawan.example',
     roles: ['Accountant'],
     officeCode: 'ACCT',
     office: 'Accounting Office',

@@ -86,8 +86,23 @@ export function AuthFlow() {
     )
   }
 
+  const switchUser = (nextUser: MockUser, nextRole: Role) => {
+    localStorage.setItem("msu_user", JSON.stringify({ ...nextUser, roles: [nextRole] }))
+    setUser(nextUser)
+    setRole(nextRole)
+    setView(
+      nextRole === "System Administrator" ? "adminPortal" : "rolePortal",
+    )
+  }
+
   if (view === "adminPortal" && user) {
-    return <AdminPortal user={user} onSignOut={signOut} />
+    return (
+      <AdminPortal
+        user={user}
+        onSignOut={signOut}
+        onSwitchUser={switchUser}
+      />
+    )
   }
 
   if (view === "rolePortal" && user) {
@@ -99,6 +114,7 @@ export function AuthFlow() {
         user={user}
         initialRole={start}
         onSignOut={signOut}
+        onSwitchUser={switchUser}
       />
     )
   }

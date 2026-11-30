@@ -7,6 +7,7 @@ import { DEMO_TODAY } from "./newSubmission/config"
 import { toEmployeeRecord } from "./newSubmission/employeeAdapter"
 import type { HrEmployee } from "./hr/hrData"
 import { demoFlag } from "./demoFlags"
+import { OfficialFormsLibraryModal } from "./shared/OfficialHrForms"
 
 const STATUSES = [
   "Submitted",
@@ -45,11 +46,11 @@ export type Submission = {
   versions?: DocumentVersion[]
   /** Dates the employee resubmitted after a return. */
   resubmittedOn?: string[]
-  /** True for records created through the prototype New Submission form. */
+  /** True for records created through the New Submission form. */
   prototype?: boolean
 }
 
-// Clearly fictional prototype records for the signed-in demo employee. Not MSU–Naawan data.
+// Clearly records for the signed-in demo employee. Not MSU–Naawan data.
 // Permanent staff attendance for a period is submitted in the following month, so each record is dated
 // after its period ends. This is not a universal schedule for every payroll type.
 export const initialSubmissions: Submission[] = []
@@ -162,6 +163,7 @@ export function MySubmissions({
   onViewStatus,
   initialDetailId,
   initialResubmitId,
+  initialOpenNew,
   onDetailOpened,
   /** HR-linked record of the signed-in employee, or null when HR has not linked one. */
   /** Corrects and resubmits an existing returned submission in place. */
@@ -174,6 +176,7 @@ export function MySubmissions({
   onViewStatus?: (id: string) => void
   initialDetailId?: string | null
   initialResubmitId?: string | null
+  initialOpenNew?: boolean
   onDetailOpened?: () => void
 }) {
   const [resubmitId, setResubmitId] = useState<string | null>(() =>
@@ -186,7 +189,10 @@ export function MySubmissions({
       ? (initialResubmitId ?? null)
       : null,
   )
-  const [view, setView] = useState<"list" | "new">(resubmitId ? "new" : "list")
+  const [view, setView] = useState<"list" | "new">(
+    resubmitId || initialOpenNew ? "new" : "list",
+  )
+  const [showOfficialForms, setShowOfficialForms] = useState(false)
   const previewStates = demoFlag("states")
   const [dataState, setDataState] = useState<DataState>("data")
   const [retrying, setRetrying] = useState(false)
@@ -259,7 +265,7 @@ export function MySubmissions({
     setPeriod("")
   }
 
-  // Simulated, local-only creation of a prototype record with the SRS status "Submitted".
+  // Simulated, local-only creation of a record with the SRS status "Submitted".
   const createPrototypeSubmission = ({
     payrollType,
     period: submissionPeriod,
@@ -363,8 +369,26 @@ export function MySubmissions({
               View and manage your payroll document submissions.
             </p>
           </div>
-          {newButton}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowOfficialForms(true)}
+            >
+              <Icon name="clipboard" size={16} /> Official HR Forms
+            </Button>
+            {newButton}
+          </div>
         </section>
+        {showOfficialForms && (
+          <OfficialFormsLibraryModal
+            employeeName={employee?.name}
+            employeeId={employee?.employeeId}
+            office={employee?.office}
+            position={employee?.position}
+            onClose={() => setShowOfficialForms(false)}
+          />
+        )}
 
         {!employee && (
           <Alert
@@ -395,7 +419,7 @@ export function MySubmissions({
                 current status.
               </p>
             </div>
-            <Tag kind="placeholder">Fictional demonstration data</Tag>
+            
           </div>
 
           {dataState === "data" && (
@@ -524,11 +548,6 @@ export function MySubmissions({
                       <tr key={s.id} className="hover:bg-info-soft/40">
                         <td className="whitespace-nowrap px-6 py-4 font-semibold tabular-nums">
                           {s.id}
-                          {s.prototype && (
-                            <p className="mt-1 text-xs font-medium text-text-muted">
-                              Prototype submission
-                            </p>
-                          )}
                         </td>
                         <td className="px-6 py-4">{s.payrollType}</td>
                         <td className="px-6 py-4">{s.period}</td>
@@ -592,11 +611,6 @@ export function MySubmissions({
                         <p className="text-sm font-semibold tabular-nums">
                           {s.id}
                         </p>
-                        {s.prototype && (
-                          <p className="mt-1 text-xs font-medium text-text-muted">
-                            Prototype submission
-                          </p>
-                        )}
                       </div>
                       <StatusBadge status={s.status} />
                     </div>
@@ -669,7 +683,7 @@ export function MySubmissions({
         {previewStates && (
           <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs leading-relaxed text-text-muted">
-              <span className="font-semibold text-text">Prototype only.</span>{" "}
+              <span className="font-semibold text-text">only.</span>{" "}
               Preview how this page looks in each data state. Nothing here is
               connected to a database or university records.
             </p>
@@ -717,11 +731,6 @@ export function MySubmissions({
                 {selected.id}
               </dd>
             </div>
-            {selected.prototype && (
-              <div>
-                <Tag kind="simulated">Prototype submission</Tag>
-              </div>
-            )}
             <div>
               <dt className="text-xs text-text-muted">Payroll Type</dt>
               <dd className="mt-0.5 font-medium">{selected.payrollType}</dd>
@@ -749,7 +758,7 @@ export function MySubmissions({
                 <div className="rounded-control border border-danger/30 bg-danger-soft p-4">
                   <dt className="flex items-center gap-2 text-xs font-semibold text-danger">
                     <Icon name="arrowLeft" size={14} /> Reviewer remarks
-                    <Tag kind="placeholder">Demonstration content</Tag>
+                    
                   </dt>
                   <dd className="mt-2 leading-relaxed text-text">
                     {selected.returnInfo?.remarks ?? selected.remark}
@@ -787,7 +796,7 @@ export function MySubmissions({
             )}
           </dl>
           <p className="mt-5 text-xs leading-relaxed text-text-muted">
-            Read-only preview using fictional data. Earlier document versions
+            Read-only preview using data. Earlier document versions
             and return remarks are kept when a submission is corrected and
             resubmitted.
           </p>

@@ -46,7 +46,7 @@ const facultyRequirements: Requirement[] = [
     confirmation: 'Pending Confirmation',
     effectiveDate: '',
     active: true,
-    history: ['Added to the fictional configuration from the general procedure reference.'],
+    history: ['Added to the configuration from the general procedure reference.'],
   },
   {
     id: 'travel-order',
@@ -59,7 +59,7 @@ const facultyRequirements: Requirement[] = [
     confirmation: 'Pending Confirmation',
     effectiveDate: '',
     active: true,
-    history: ['Added to the fictional configuration from the general procedure reference.'],
+    history: ['Added to the configuration from the general procedure reference.'],
   },
   {
     id: 'appearance',
@@ -72,7 +72,7 @@ const facultyRequirements: Requirement[] = [
     confirmation: 'Pending Confirmation',
     effectiveDate: '',
     active: true,
-    history: ['Added to the fictional configuration from the general procedure reference.'],
+    history: ['Added to the configuration from the general procedure reference.'],
   },
   {
     id: 'leave',
@@ -85,7 +85,7 @@ const facultyRequirements: Requirement[] = [
     confirmation: 'Pending Confirmation',
     effectiveDate: '',
     active: true,
-    history: ['Added to the fictional configuration from the general procedure reference.'],
+    history: ['Added to the configuration from the general procedure reference.'],
   },
   {
     id: 'cto',
@@ -98,7 +98,7 @@ const facultyRequirements: Requirement[] = [
     confirmation: 'Pending Confirmation',
     effectiveDate: '',
     active: true,
-    history: ['Added to the fictional configuration from the general procedure reference.'],
+    history: ['Added to the configuration from the general procedure reference.'],
   },
 ]
 
@@ -375,8 +375,8 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
     if (duplicate) return 'This payroll type already has the same document and triggering condition.'
 
     const event = editor.mode === 'add'
-      ? 'Added locally for demonstration.'
-      : 'Configuration edited locally for demonstration.'
+      ? 'Added locally for payroll processing.'
+      : 'Configuration edited locally for payroll processing.'
     updateRequirements(editor.payrollTypeId, (requirements) => {
       if (editor.mode === 'add') {
         return [...requirements, {
@@ -407,8 +407,8 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
       } : requirement)
     })
     const message = editor.mode === 'add'
-      ? 'Requirement added locally for demonstration.'
-      : 'Requirement configuration updated locally for demonstration.'
+      ? 'Requirement added locally for payroll processing.'
+      : 'Requirement configuration updated locally for payroll processing.'
     setNotice(message)
     record?.(
       editor.mode === 'add' ? 'Added a document requirement to' : 'Updated a document requirement for',
@@ -424,7 +424,7 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
     const requirement = selected.requirements.find((item) => item.id === deactivateId)
     updateRequirements(selected.id, (requirements) => requirements.map((item) =>
       item.id === deactivateId
-        ? { ...item, active: false, history: [...item.history, 'Deactivated locally for demonstration; retained for historical reference.'] }
+        ? { ...item, active: false, history: [...item.history, 'Deactivated locally for payroll processing; retained for historical reference.'] }
         : item,
     ))
     setNotice('Requirement deactivated locally and retained in the demonstration history.')
@@ -611,7 +611,7 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
           <Alert tone="warning" title="Keep the history intact">
             Deactivating removes <span className="font-semibold">{deactivateRequirement.name}</span> from the active demonstration checklist. It remains visible for conceptual audit history and is not erased.
           </Alert>
-          <p className="mt-4 text-xs leading-relaxed text-text-muted">Prototype only. No official configuration or historical record is changed.</p>
+          <p className="mt-4 text-xs leading-relaxed text-text-muted"></p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" onClick={() => setDeactivateId(null)}>Cancel</Button>
             <Button type="button" onClick={deactivate}>Confirm Deactivation</Button>

@@ -197,6 +197,7 @@ export const usersService = {
       office?: string
       costCenter?: string
       employeeId?: number | string | null
+      payrollTypeId?: string | null
     },
     actingUserId?: number | null,
     ip?: string | null,
@@ -265,11 +266,23 @@ export const usersService = {
         const { firstName, middleName, lastName } = splitFullName(name)
         const tempEmpNo = `EMP-TMP-${Date.now()}-${Math.floor(Math.random() * 10000)}`
 
+        const pt = String(data.payrollTypeId || '').toLowerCase()
+        const derivedEmpType = pt.includes('lecturer')
+          ? 'LECTURER'
+          : pt.includes('job-order') || pt === 'jo'
+            ? 'JO'
+            : pt.includes('contractual')
+              ? 'CONTRACTUAL'
+              : 'REGULAR'
+        const derivedPosition = pt.includes('faculty') || pt.includes('lecturer')
+          ? `${primaryRole === 'Employee' ? 'Faculty Member' : primaryRole}`
+          : primaryRole
+
         const empRes = await client.query(
           `INSERT INTO employees (employee_no, last_name, first_name, middle_name, birth_date, employment_type, status_id)
-           VALUES ($1, $2, $3, $4, '1990-01-01', 'REGULAR', $5)
+           VALUES ($1, $2, $3, $4, '1990-01-01', $5, $6)
            RETURNING id`,
-          [tempEmpNo, lastName, firstName, middleName, activeStatusId],
+          [tempEmpNo, lastName, firstName, middleName, derivedEmpType, activeStatusId],
         )
         parsedEmployeeId = Number(empRes.rows[0].id)
 
@@ -293,8 +306,8 @@ export const usersService = {
           `INSERT INTO appointments (
              employee_id, office_id, cost_center_id, fund_id, employment_type,
              position_title, monthly_rate, effective_from
-           ) VALUES ($1, $2, $3, $4, 'REGULAR', $5, 25000.00, CURRENT_DATE)`,
-          [parsedEmployeeId, officeId, costCenterId, fundId, primaryRole],
+           ) VALUES ($1, $2, $3, $4, $5, $6, 25000.00, CURRENT_DATE)`,
+          [parsedEmployeeId, officeId, costCenterId, fundId, derivedEmpType, derivedPosition],
         )
       }
 

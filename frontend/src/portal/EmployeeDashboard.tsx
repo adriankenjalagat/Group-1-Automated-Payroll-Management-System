@@ -4,6 +4,11 @@ import { Alert, Button, Icon, type IconName } from "../MsuPayroll"
 import type { MockUser } from "../auth/mockData"
 import type { HrEmployee } from "./hr/hrData"
 import { StatusBadge, type Submission } from "./MySubmissions"
+import {
+  PayrollTimeline,
+  buildRoleOverviewTimeline,
+  buildSubmissionTimeline,
+} from "./shared/PayrollTimeline"
 import { STAGES } from "./SubmissionStatus"
 import type { PayslipRecord } from "./MyPayslips"
 import { toneStyles, type EmployeeNotification } from "./EmployeeNotifications"
@@ -85,6 +90,7 @@ export function EmployeeDashboard({
   payslipRecords,
   onNavigate,
   onCorrect,
+  onStartSubmission,
   /** HR-linked record of the signed-in employee, or null when HR has not linked one. */
   /** Only this employee's submissions. */
   /** Shared records published only after a successful Cashier release transition. */
@@ -97,6 +103,7 @@ export function EmployeeDashboard({
   payslipRecords: PayslipRecord[]
   onNavigate: (page: string, submissionId?: string) => void
   onCorrect: (submissionId: string) => void
+  onStartSubmission?: () => void
 }) {
   const firstName = user.name.split(" ")[0]
   const record = employee ? toEmployeeRecord(employee) : null
@@ -224,7 +231,7 @@ export function EmployeeDashboard({
   const unreadCount = notifications.filter((item) => !item.read).length
 
   return (
-    <div className="grid gap-7 font-sans">
+    <div className="grid gap-6 font-sans">
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <span className="inline-flex items-center gap-2 rounded-full bg-info-soft px-3 py-1 text-xs font-semibold leading-none text-primary">
@@ -248,10 +255,6 @@ export function EmployeeDashboard({
             submissions.
           </p>
         </div>
-        <span className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium leading-none text-text-muted">
-          <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-          Fictional sample data
-        </span>
       </section>
 
       {!employee && (
@@ -263,6 +266,137 @@ export function EmployeeDashboard({
           Please contact the HR Office so your employee record can be linked.
         </Alert>
       )}
+
+      {config && (
+        <section
+          aria-label="Your Assigned Payroll Submission Prompt"
+          className="elevate rounded-card bg-surface p-5 sm:p-6 border border-primary/25 grid gap-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-info-soft text-primary px-2.5 py-0.5 text-xs font-semibold">
+                  Assigned Payroll Type
+                </span>
+                {employee && (
+                  <span className="rounded-full bg-canvas border border-border px-2.5 py-0.5 text-xs font-medium text-text-muted">
+                    {employee.classification} · {employee.employmentType}
+                  </span>
+                )}
+              </div>
+              <h2 className="mt-2 text-lg font-semibold text-text">
+                {config.name}
+              </h2>
+              <p className="mt-1 text-sm text-text-muted">
+                {focus.kind === "action"
+                  ? `Your ${focus.submission.period} submission needs correction before payroll processing can continue.`
+                  : focus.kind === "open"
+                    ? `${focus.option.schedule.label} is open for your payroll group${focus.option.schedule.deadline ? ` (deadline: ${formatDate(focus.option.schedule.deadline)})` : ""}. Submit only the required documents listed below.`
+                    : latest
+                      ? `Your latest submission (${latest.period}) is currently "${latest.status}".`
+                      : "Your account is automatically linked to this payroll type."}
+              </p>
+            </div>
+            <div className="shrink-0">
+              {focus.kind === "action" ? (
+                <Button
+                  type="button"
+                  onClick={() => onCorrect(focus.submission.id)}
+                >
+                  Fix &amp; Resubmit ({focus.submission.period})
+                </Button>
+              ) : focus.kind === "open" ? (
+                <Button
+                  type="button"
+                  onClick={() =>
+                    onStartSubmission
+                      ? onStartSubmission()
+                      : onNavigate("submissions")
+                  }
+                >
+                  Submit {focus.option.schedule.label} Documents
+                </Button>
+              ) : latest ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => onNavigate("status", latest.id)}
+                >
+                  Track 12-Stage Status
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() =>
+                    onStartSubmission
+                      ? onStartSubmission()
+                      : onNavigate("submissions")
+                  }
+                >
+                  New Submission
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 border-t border-border pt-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5">
+                Mandatory Documents for Your Payroll Type
+              </p>
+              <ul className="grid gap-1.5">
+                {config.documents
+                  .filter((d) => d.applicability === "mandatory")
+                  .map((doc) => (
+                    <li
+                      key={doc.id}
+                      className="flex items-center gap-2 text-sm text-text"
+                    >
+                      <Icon
+                        name="check"
+                        size={15}
+                        className="text-success shrink-0"
+                      />
+                      <span className="font-medium">{doc.name}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5">
+                Conditional (Only If Applicable)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {config.documents
+                  .filter((d) => d.applicability === "conditional")
+                  .map((doc) => (
+                    <span
+                      key={doc.id}
+                      className="rounded-full bg-canvas border border-border px-2.5 py-0.5 text-xs text-text-muted"
+                    >
+                      {doc.name}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <PayrollTimeline
+        highlightRole="Employee"
+        data={
+          submissions[0]
+            ? buildSubmissionTimeline({
+                reference: submissions[0].id,
+                status: submissions[0].status,
+                submittedAt: submissions[0].submittedOn,
+                submittedBy: employee?.name ?? user.name,
+                returnRemarks: submissions[0].returnInfo?.remarks,
+              })
+            : buildRoleOverviewTimeline("Employee")
+        }
+      />
 
       <section
         aria-label="Submission summary"
@@ -440,7 +574,7 @@ export function EmployeeDashboard({
                   ? !focus.deadline
                   : !focus.option.schedule.deadline)
                   ? "No deadline has been set for this demo period."
-                  : `Fictional configured schedule. Prototype date: ${formatScheduleDate(DEMO_TODAY)}.`}
+                  : `configured schedule. date: ${formatScheduleDate(DEMO_TODAY)}.`}
               </p>
             </div>
             <div>

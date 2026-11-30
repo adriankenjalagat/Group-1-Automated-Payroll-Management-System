@@ -9,6 +9,8 @@ import {
   type DvStage,
   type SupportingDocument,
 } from "./dvData"
+import { PayrollTimeline, buildDvTimeline } from "../shared/PayrollTimeline"
+import { OfficialDisbursementVoucherForm } from "../shared/msuTemplates"
 
 type MainTab = "ready" | "approval" | "returned" | "history"
 type DetailTab = "information" | "payroll" | "documents" | "journal" | "validation"
@@ -130,7 +132,7 @@ function validationFor(record: DvRecord) {
         ? "Passed"
         : "Missing Data",
       detail: record.prerequisites.payrollApprovalsComplete
-        ? "Required fictional prerequisite decisions are represented in the isolated scenario."
+        ? "Required prerequisite decisions are represented in the isolated scenario."
         : "Required Cost Center payroll approvals are missing.",
       blocking: !record.prerequisites.payrollApprovalsComplete,
     },
@@ -156,7 +158,7 @@ function validationFor(record: DvRecord) {
         ? "Passed"
         : "Missing Data",
       detail: record.prerequisites.budgetApprovalsComplete
-        ? "The isolated scenario records completion of the required fictional approvals."
+        ? "The isolated scenario records completion of the required approvals."
         : "Required budget-document approvals are missing.",
       blocking: !record.prerequisites.budgetApprovalsComplete,
     },
@@ -251,7 +253,7 @@ function DocumentPreview({
     <Modal title="Supporting Document Preview" onClose={onClose}>
       {document.available ? (
         <>
-          <Tag kind="placeholder">Read-only fictional reference</Tag>
+          
           <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
             <DataPoint label="Document Group" value={document.group} />
             <DataPoint label="Document" value={document.name} />
@@ -379,6 +381,20 @@ function ProgressDialog({
   ]
   return (
     <Modal title="DV Approval Progress" onClose={onClose} wide>
+      <div className="mb-5">
+        <PayrollTimeline
+          variant="detailed"
+          highlightRole="Accounting"
+          data={buildDvTimeline({
+            reference: record.id,
+            stage: record.stage,
+            releaseStatus: record.releaseStatus,
+            preparedAt: record.generatedAt,
+            forwardedAt: record.forwardedAt,
+            returnRemarks: record.returnInfo?.remarks,
+          })}
+        />
+      </div>
       <Alert tone="info" title="Read-only monitoring">
         Accounting cannot perform Accountant or Chancellor approval actions from
         this view.
@@ -665,6 +681,7 @@ export function DisbursementVouchers({
   const [payrollId, setPayrollId] = useState<string | null>(null)
   const [confirmCheck, setConfirmCheck] = useState(false)
   const [confirmForward, setConfirmForward] = useState(false)
+  const [previewOfficialDv, setPreviewOfficialDv] = useState(false)
   const [notice, setNotice] = useState("")
 
   const selected = records.find((record) => record.id === selectedId)
@@ -749,7 +766,7 @@ export function DisbursementVouchers({
           user,
           action: "Marked DV as checked in the local demonstration",
           remarks:
-            "Accounting reviewed the available fictional references. No official certification or signature occurred.",
+            "Accounting reviewed the available references. No official certification or signature occurred.",
         },
       ],
     }
@@ -1101,7 +1118,7 @@ export function DisbursementVouchers({
                 <>
                   <Alert tone="warning" title="Demonstration mapping only">
                     The entries below show aggregate balancing behavior for this
-                    isolated fixture. No official account code,
+                    payroll record. No official account code,
                     chart-of-accounts classification, or journal assignment is
                     represented.
                   </Alert>
@@ -1163,7 +1180,7 @@ export function DisbursementVouchers({
             <section className="rounded-card bg-surface p-5 elevate">
               <SectionTitle
                 title="DV Validation"
-                description="Determine whether this fictional DV can be marked as checked."
+                description="Determine whether this DV can be marked as checked."
               />
               <ul className="mt-4 grid gap-3">
                 {validation.checks.map((check) => (
@@ -1243,7 +1260,14 @@ export function DisbursementVouchers({
                   Actions update shared local DV state only.
                 </p>
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-wrap flex-col gap-2 sm:flex-row">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setPreviewOfficialDv(true)}
+                >
+                  Official DV Form (Appendix 32)
+                </Button>
                 <Button
                   type="button"
                   variant="secondary"
@@ -1306,6 +1330,37 @@ export function DisbursementVouchers({
             document={selectedDocument}
             onClose={() => setDocumentId(null)}
           />
+        )}
+        {previewOfficialDv && (
+          <Modal
+            title={`Disbursement Voucher — ${selected.id}`}
+            onClose={() => setPreviewOfficialDv(false)}
+            wide
+          >
+            <OfficialDisbursementVoucherForm
+              dvNo={selected.id}
+              date={selected.generatedAt}
+              fund={selected.fund}
+              payee={`${selected.payrollTypeName} (${selected.payrollSnapshot.includedEmployeeCount} employee${selected.payrollSnapshot.includedEmployeeCount === 1 ? "" : "s"})`}
+              orsBursNo={selected.budgetDocument.reference}
+              particulars={`Payment of ${selected.payrollTypeName} for ${selected.period}`}
+              responsibilityCenter={
+                selected.payrollSnapshot.costCenters.join(", ") || "MSU–Naawan"
+              }
+              amount={selected.amount ?? selected.payrollSnapshot.netPay}
+              journalEntries={selected.journalEntries}
+              adaNo={selected.downstreamBundle?.adaAdcaReference}
+            />
+            <div className="mt-5 flex justify-end print:hidden">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setPreviewOfficialDv(false)}
+              >
+                Close
+              </Button>
+            </div>
+          </Modal>
         )}
         {confirmCheck && (
           <Modal
@@ -1829,7 +1884,7 @@ export function DisbursementVouchers({
           )}
         </section>
 
-        <Alert tone="info" title="Frontend DV prototype">
+        <Alert tone="info" title="Disbursement Voucher workflow">
           Voucher review, checking, routing, documents, and history are shared
           browser-session demonstrations only. No real DV, accounting entry,
           office delivery, signature, payment, LandBank file, or backend

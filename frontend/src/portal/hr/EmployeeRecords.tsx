@@ -160,7 +160,7 @@ function EmployeeDetails({
   const config = payrollConfig(assignment?.payrollTypeId)
   return (
     <Modal title="Employee Details" onClose={onClose} wide>
-      <Tag kind="placeholder">Fictional employee record</Tag>
+      
       <section className="mt-5">
         <p role="heading" aria-level={3} className="text-sm font-semibold">Employee Profile</p>
         <dl className="mt-3 grid gap-4 rounded-control border border-border p-4 sm:grid-cols-2">
@@ -181,8 +181,8 @@ function EmployeeDetails({
           <DataPoint label="Employment Status" value={employee.employmentStatus} />
           <DataPoint label="Fund Source" value={employee.fundSource} />
           <DataPoint label="Pay Basis" value={employee.payBasis} />
-          <DataPoint label="Applicable Rate" value={employee.applicableRate || 'Not provided in prototype'} muted={!employee.applicableRate} />
-          <DataPoint label="Allowance Eligibility" value="Not configured in this prototype" muted />
+          <DataPoint label="Applicable Rate" value={employee.applicableRate || 'Not yet set'} muted={!employee.applicableRate} />
+          <DataPoint label="Allowance Eligibility" value="Not configured in the system" muted />
         </dl>
       </section>
 
@@ -329,7 +329,7 @@ function EmployeeForm({
   const set = <K extends keyof EmployeeDraft>(key: K, value: EmployeeDraft[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const account = systemAccountRefs.find((item) => item.employeeId.toLowerCase() === draft.employeeId.trim().toLowerCase())
   const configuredPayrolls = payrollConfigurationRefs.filter((item) =>
-    item.classification === draft.classification && item.status === 'Configured for demonstration',
+    item.classification === draft.classification && item.status === 'Configured for payroll processing',
   )
 
   const changedAppointment = employee && [
@@ -412,7 +412,7 @@ function EmployeeForm({
             <SelectField label="Cost Center / Office" value={draft.office} onChange={(event) => set('office', event.target.value)} placeholder="Not assigned" error={errors.office} hint="Leave unassigned if the Cost Center is not yet confirmed. Employees cannot submit requirements until one is assigned.">
               {officeOptions.map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectField>
-            <SelectField label="Immediate Supervisor" value={draft.supervisor} onChange={(event) => set('supervisor', event.target.value)} placeholder="Not assigned" hint="Fictional reference records only; this does not establish an official assignment.">
+            <SelectField label="Immediate Supervisor" value={draft.supervisor} onChange={(event) => set('supervisor', event.target.value)} placeholder="Not assigned" hint="reference records only; this does not establish an official assignment.">
               {supervisorOptions.map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectField>
             <SelectField
@@ -421,7 +421,7 @@ function EmployeeForm({
               onChange={(event) => set('employmentStatus', event.target.value as EmploymentStatus)}
               placeholder="Select status"
               error={errors.employmentStatus}
-              hint="Prototype reference labels; exact HR terminology requires office confirmation."
+              hint="reference labels; exact HR terminology requires office confirmation."
             >
               {employmentStatusOptions.map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectField>
@@ -451,7 +451,7 @@ function EmployeeForm({
             <SelectField label="Pay Basis" value={draft.payBasis} onChange={(event) => set('payBasis', event.target.value as PayBasis)} placeholder="Select pay basis" error={errors.payBasis}>
               {payBasisOptions.map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectField>
-            <TextField label="Applicable Rate (optional)" value={draft.applicableRate} onChange={(event) => set('applicableRate', event.target.value)} placeholder="Not provided in this prototype" />
+            <TextField label="Applicable Rate (optional)" value={draft.applicableRate} onChange={(event) => set('applicableRate', event.target.value)} placeholder="Not provided in the system" />
             {!employee && (
               <SelectField label="Assigned Payroll Type (optional)" value={draft.payrollTypeId} onChange={(event) => set('payrollTypeId', event.target.value)} placeholder="Not Assigned" hint="Classification matching is descriptive only; HR must review the actual appointment.">
                 {configuredPayrolls.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -461,7 +461,7 @@ function EmployeeForm({
           {!employee && draft.payrollTypeId && (
             <div className="mt-4">
               <ReviewConfirmation checked={draft.assignmentReviewed} onChange={() => set('assignmentReviewed', !draft.assignmentReviewed)}>
-                I reviewed this fictional payroll assignment against the employee's appointment information.
+                I reviewed this payroll assignment against the employee's appointment information.
               </ReviewConfirmation>
             </div>
           )}
@@ -478,8 +478,8 @@ function EmployeeForm({
             </dl>
           ) : <AccountReference employeeId={draft.employeeId} />}
         </section>
-        <Alert tone="info" title="Local fictional employee data">
-          Saving updates this prototype session only. HR records do not create accounts, change roles, or update a university database.
+        <Alert tone="info" title="Local employee data">
+          Saving updates this system session only. HR records do not create accounts, change roles, or update a university database.
         </Alert>
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={close}>Cancel</Button>
@@ -512,7 +512,7 @@ function AssignmentManager({
   const current = currentAssignment(employee)
   const currentConfig = payrollConfig(current?.payrollTypeId)
   const available = payrollConfigurationRefs.filter((item) => item.classification === employee.classification)
-  const selectable = available.filter((item) => item.status === 'Configured for demonstration' && item.id !== current?.payrollTypeId)
+  const selectable = available.filter((item) => item.status === 'Configured for payroll processing' && item.id !== current?.payrollTypeId)
   const pending = available.filter((item) => item.status === 'Pending configuration confirmation')
   const [payrollTypeId, setPayrollTypeId] = useState('')
   const [effectiveDate, setEffectiveDate] = useState('')
@@ -544,7 +544,7 @@ function AssignmentManager({
 
   return (
     <Modal title="Manage Payroll Assignment" onClose={onClose} wide>
-      <Tag kind="placeholder">Local demonstration assignment</Tag>
+      
       <dl className="mt-4 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-3">
         <DataPoint label="Employee" value={`${employee.name} (${employee.employeeId})`} />
         <DataPoint label="Classification" value={employee.classification} />
@@ -589,7 +589,7 @@ function AssignmentManager({
               </Alert>
             )}
             <Alert tone="warning" title="Assignment affects future submissions">
-              A verified assignment will eventually determine which payroll configuration and document checklist the Employee Portal loads. This prototype does not update the Employee Portal.
+              A verified assignment will eventually determine which payroll configuration and document checklist the Employee Portal loads. 
             </Alert>
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
@@ -751,7 +751,7 @@ export function EmployeeRecords({
           changeType: 'Appointment created',
           previousValue: 'No employee record',
           newValue: `${draft.employmentType} appointment`,
-          notes: 'Local fictional employee record.',
+          notes: 'Local employee record.',
         }],
         simulated: true,
       }
@@ -977,7 +977,7 @@ export function EmployeeRecords({
         </Alert>
 
         {demoFlag('states') && <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-text-muted"><span className="font-semibold text-text">Prototype only.</span> Preview employee-directory data states.</p>
+          <p className="text-xs leading-relaxed text-text-muted"><span className="font-semibold text-text">only.</span> Preview employee-directory data states.</p>
           <div className="grid shrink-0 grid-cols-3 gap-1 rounded-control bg-canvas p-1" role="group" aria-label="Preview employee data state">
             {([['loaded', 'Records'], ['empty', 'No records'], ['error', 'Load error']] as const).map(([id, label]) => (
               <Button key={id} type="button" variant="secondary" aria-pressed={dataState === id} onClick={() => { setDataState(id); clearFilters() }} className={clsx('h-10 border-0 px-3 shadow-none', dataState === id ? 'bg-surface font-semibold elevate' : 'bg-transparent text-text-muted')}>{label}</Button>

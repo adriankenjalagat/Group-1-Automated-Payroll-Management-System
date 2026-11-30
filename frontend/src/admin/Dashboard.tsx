@@ -5,6 +5,11 @@ import type { Activity, AdminUser } from './data'
 import { formatDateTime } from './data'
 import type { UserPreset } from './UserManagement'
 import { Tag } from './ui'
+import { PortalPageHeader } from '../portal/shared/PortalUi'
+import {
+  PayrollTimeline,
+  buildRoleOverviewTimeline,
+} from '../portal/shared/PayrollTimeline'
 
 const userPreview = [
   { name: 'Alex Rivera', role: 'Immediate Supervisor', status: 'Active' },
@@ -194,7 +199,7 @@ function AuditActivityChart({ activity }: { activity: Activity[] }) {
           )
         })}
       </svg>
-      <figcaption className="sr-only">Fictional demonstration audit activity for the last seven days.</figcaption>
+      <figcaption className="sr-only">Payroll audit activity for the last seven days.</figcaption>
     </figure>
   )
 }
@@ -211,15 +216,14 @@ export function Dashboard({
 
   return (
     <div className="grid gap-6 font-sans">
-      <div>
-        <p role="heading" aria-level={1} className="text-2xl font-semibold leading-tight text-balance sm:text-3xl">
-          Administrator Dashboard
-        </p>
-        <p className="mt-2 text-sm leading-relaxed text-text-muted">
-          Overview of user accounts, payroll configuration, and system activities.
-        </p>
-        <div className="mt-2"><Tag kind="placeholder">Fictional prototype previews</Tag></div>
-      </div>
+      <PortalPageHeader
+        title="Administrator Dashboard"
+        subtitle="Overview of user accounts, payroll configuration, system activities, and the end-to-end payroll lifecycle."
+      />
+      <PayrollTimeline
+        data={buildRoleOverviewTimeline('System Administrator')}
+        highlightRole="System Administrator"
+      />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <PreviewSection

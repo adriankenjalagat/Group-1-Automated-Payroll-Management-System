@@ -6,6 +6,8 @@ import { currentAssignment, payrollConfig, recentEmployees, type HrEmployee } fr
 import { pendingConcerns, type AttendanceModuleState } from './attendanceData'
 import type { VerificationSubmission } from './DocumentVerification'
 import type { TransmittalRecord } from './Transmittals'
+import { PayrollTimeline, buildRoleOverviewTimeline } from '../shared/PayrollTimeline'
+import { PortalPageHeader } from '../shared/PortalUi'
 
 const shortDate = new Intl.DateTimeFormat('en-PH', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
 const dateOnly = (value: string) => shortDate.format(new Date(`${value}T00:00:00Z`))
@@ -76,12 +78,14 @@ export function HrDashboard({
 
   return (
     <div className="grid gap-6 font-sans">
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">HR Dashboard</p>
-          <p className="mt-2 text-sm leading-relaxed text-text-muted">Overview of employee records, document verification, attendance, and transmittals.</p>
-        </div>
-      </section>
+      <PortalPageHeader
+        title="HR Dashboard"
+        subtitle="Overview of employee records, document verification, attendance, and transmittals."
+      />
+      <PayrollTimeline
+        highlightRole="HR Office"
+        data={buildRoleOverviewTimeline('HR Office')}
+      />
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Preview id="dash-employees" icon="users" title="Employee Records" description="Recent employee records and payroll assignments." onViewAll={() => onNavigate('records')}>

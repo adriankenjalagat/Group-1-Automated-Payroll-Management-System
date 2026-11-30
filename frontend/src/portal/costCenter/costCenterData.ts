@@ -148,7 +148,7 @@ const pay501: CostCenterEmployeePay[] = [
   {
     employeeId: "DEMO-CC-EMP-501",
     name: "Nico Salazar",
-    payBasis: "Recorded fictional period amount",
+    payBasis: "Recorded period amount",
     basicPay: 12000,
     otherEarnings: 0,
     grossPay: 12000,
@@ -159,7 +159,7 @@ const pay501: CostCenterEmployeePay[] = [
   {
     employeeId: "DEMO-CC-EMP-502",
     name: "Raya Montes",
-    payBasis: "Recorded fictional period amount",
+    payBasis: "Recorded period amount",
     basicPay: 10000,
     otherEarnings: 0,
     grossPay: 10000,
@@ -173,7 +173,7 @@ const pay502: CostCenterEmployeePay[] = [
   {
     employeeId: "DEMO-CC-EMP-503",
     name: "Tala Mendoza",
-    payBasis: "Recorded fictional period amount",
+    payBasis: "Recorded period amount",
     basicPay: null,
     otherEarnings: null,
     grossPay: 9500,
@@ -186,7 +186,7 @@ const pay502: CostCenterEmployeePay[] = [
 const priorPayrollEmployees: CostCenterEmployeePay[] = [
   {
     employeeId: "DEMO-CC-EMP-504",
-    name: "Fictional Alpha Payroll Member",
+    name: "Alpha Payroll Member",
     payBasis: "Recorded approved payroll snapshot",
     basicPay: null,
     otherEarnings: null,
@@ -200,7 +200,7 @@ const priorPayrollEmployees: CostCenterEmployeePay[] = [
 const lecturerEmployees: CostCenterEmployeePay[] = [
   {
     employeeId: "DEMO-CC-EMP-505",
-    name: "Fictional Alpha Lecturer",
+    name: "Alpha Lecturer",
     payBasis: "Recorded approved payroll snapshot",
     basicPay: null,
     otherEarnings: null,
@@ -331,7 +331,7 @@ export const initialCostCenterRequests: CostCenterApprovalRequest[] = [
     requiredCostCenterIds: [demoCostCenterAlpha.id, demoCostCenterBeta.id],
     completedCostCenterIds: [],
     currentHoldingOffice: demoCostCenterAlpha.name,
-    preparedBy: "Fictional Budget Office User",
+    preparedBy: "Budget Office User",
     preparedAt: "2026-11-04T15:20:00+08:00",
     previousPayrollApprovalComplete: true,
     decisions: [],
@@ -376,7 +376,7 @@ export const initialCostCenterRequests: CostCenterApprovalRequest[] = [
     requiredCostCenterIds: [demoCostCenterAlpha.id],
     completedCostCenterIds: [],
     currentHoldingOffice: demoCostCenterAlpha.name,
-    preparedBy: "Fictional Budget Office User",
+    preparedBy: "Budget Office User",
     preparedAt: "2026-11-05T09:30:00+08:00",
     previousPayrollApprovalComplete: true,
     decisions: [],
@@ -407,7 +407,7 @@ export const initialCostCenterRequests: CostCenterApprovalRequest[] = [
       {
         employeeId: "DEMO-BUD-EMP-709",
         name: "Robin Mercado",
-        payBasis: "Recorded fictional payroll snapshot",
+        payBasis: "Recorded payroll snapshot",
         basicPay: null,
         otherEarnings: null,
         grossPay: 24000,
@@ -464,7 +464,7 @@ export const initialCostCenterRequests: CostCenterApprovalRequest[] = [
       {
         employeeId: "DEMO-BUD-EMP-710",
         name: "Sam Rivera",
-        payBasis: "Recorded fictional payroll snapshot",
+        payBasis: "Recorded payroll snapshot",
         basicPay: null,
         otherEarnings: null,
         grossPay: 32000,
@@ -515,7 +515,7 @@ export const initialCostCenterRequests: CostCenterApprovalRequest[] = [
       {
         employeeId: "DEMO-BUD-EMP-711",
         name: "Pat Garcia",
-        payBasis: "Recorded fictional payroll snapshot",
+        payBasis: "Recorded payroll snapshot",
         basicPay: null,
         otherEarnings: null,
         grossPay: 30000,
@@ -559,7 +559,7 @@ export const initialCostCenterHistory: CostCenterDecision[] = [
     action: "Approved",
     recordedAt: "2026-10-27T10:15:00+08:00",
     stageAtDecision: "Cost Center Payroll Approval",
-    currentStage: "Fictional later workflow stage not connected",
+    currentStage: "later workflow stage not connected",
     routingInstanceId: "DEMO-CC-HIST-PAY-601-V1",
   },
   {
@@ -591,7 +591,7 @@ export const initialCostCenterNotifications: CostCenterNotification[] = [
     requestId: "DEMO-CC-REQ-501",
     title: "Payroll Approval Required",
     description:
-      "A fictional payroll document requires a decision from Demo Cost Center Alpha.",
+      "A payroll document requires a decision from Demo Cost Center Alpha.",
     documentReference: "DEMO-CC-PAY-501",
     documentType: "Payroll",
     costCenterId: demoCostCenterAlpha.id,
@@ -605,7 +605,7 @@ export const initialCostCenterNotifications: CostCenterNotification[] = [
     requestId: "DEMO-CC-REQ-503",
     title: "New ORAS Approval Request",
     description:
-      "A fictional F01 ORAS document is awaiting Cost Center review.",
+      "A F01 ORAS document is awaiting Cost Center review.",
     documentReference: "DEMO-CC-ORAS-503",
     documentType: "ORAS",
     costCenterId: demoCostCenterAlpha.id,
@@ -619,7 +619,7 @@ export const initialCostCenterNotifications: CostCenterNotification[] = [
     requestId: "DEMO-CC-REQ-504",
     title: "New BURAS Approval Request",
     description:
-      "A fictional F07 BURAS document is awaiting Cost Center review.",
+      "A F07 BURAS document is awaiting Cost Center review.",
     documentReference: "DEMO-CC-BURAS-504",
     documentType: "BURAS",
     costCenterId: demoCostCenterAlpha.id,
@@ -738,12 +738,12 @@ export function applyCostCenterDecision({
   const message =
     action === "Returned"
       ? request.documentType === "Payroll"
-        ? "The payroll was returned to Accounting Section with your remarks in local prototype state."
-        : "The budget document was returned to Budget Office with your remarks in local prototype state."
+        ? "The payroll was returned to Accounting Section with your remarks in local state."
+        : "The budget document was returned to Budget Office with your remarks in local state."
       : allComplete
         ? request.documentType === "Payroll"
-          ? "All required payroll approvals are complete in local prototype state. A production integration would make the payroll available to Budget Office."
-          : "All required budget-document approvals are complete in local prototype state. The related payroll is marked Ready for DV locally."
+          ? "All required payroll approvals are complete in local state. A production integration would make the payroll available to Budget Office."
+          : "All required budget-document approvals are complete in local state. The related payroll is marked Ready for DV locally."
         : request.documentType === "Payroll"
           ? "Your approval was recorded. Other required Cost Center approvals are still pending."
           : "Your approval was recorded. Other required budget-document approvals are still pending."
