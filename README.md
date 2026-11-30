@@ -52,36 +52,7 @@ cd c:\Users\navil\Downloads\Group-1-Automated-Payroll-Management-System
 ### Step 2: Configure Environment Variables
 
 #### Backend Environment
-In `backend/.env` (created from `backend/.env.example`):
-```env
-# Server Configuration
-PORT=3000
-NODE_ENV=development
-CORS_ORIGIN=http://localhost:5173
-
-# Auth / Token Secret
-JWT_SECRET=msu_naawan_payroll_secret_2026
-
-# PostgreSQL Connection (Matches your pgAdmin setup)
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=Automated-Payroll-Management-System
-DB_USER=postgres
-DB_PASSWORD=postgres
-DB_MAX_POOL=10
-
-# File Storage Settings
-UPLOAD_DIR=./uploads
-MAX_FILE_SIZE_MB=10
-```
-
 #### Frontend Environment
-In `frontend/.env`:
-```env
-VITE_API_URL=http://localhost:3000/api
-```
-
----
 
 ### Step 3: Install Dependencies
 
