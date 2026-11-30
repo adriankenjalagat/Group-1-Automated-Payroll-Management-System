@@ -904,7 +904,7 @@ export function HistoricalImport({
     const extension = file.name.split(".").pop()?.toLowerCase()
     if (extension === "xlsx")
       setFileMessage(
-        "XLSX parsing is not supported in the current prototype because no compatible workbook parser is installed. Use CSV for a real local import.",
+        "XLSX parsing is not supported in the current because no compatible workbook parser is installed. Use CSV for a real local import.",
       )
     else if (extension !== "csv")
       setFileMessage(
@@ -1116,7 +1116,7 @@ export function HistoricalImport({
               title="Upload Historical Payroll Spreadsheet"
               description="Select an existing payroll spreadsheet to prepare historical records for import."
             />
-            <Tag kind="placeholder">Provisional Demo Template</Tag>
+            
           </div>
           <TextField
             label="Historical payroll file"
@@ -1226,7 +1226,7 @@ export function HistoricalImport({
                     templateHeaders,
                     [
                       "DEMO-HIST-201",
-                      "Fictional Sample Employee",
+                      "Sample Employee",
                       "2025-08-01",
                       "2025-08-31",
                       "Permanent Staff",
@@ -1235,11 +1235,11 @@ export function HistoricalImport({
                       "10000.00",
                       "500.00",
                       "9500.00",
-                      "FICTIONAL-AUG-2025",
-                      "Fictional Cost Center",
+                      "HIST-AUG-2025",
+                      "Cost Center",
                       "",
                       "",
-                      "Provisional fictional test row only",
+                      "Provisional test row only",
                     ],
                   ])
                 }
@@ -1267,7 +1267,7 @@ export function HistoricalImport({
                       "",
                       "",
                       "",
-                      "Fictional invalid validation scenario",
+                      "invalid validation scenario",
                     ],
                     [
                       "DEMO-HIST-101",
@@ -1280,7 +1280,7 @@ export function HistoricalImport({
                       "18500.00",
                       "1500.00",
                       "17000.00",
-                      "FICTIONAL-SEPT-2025-01",
+                      "HIST-SEPT-2025-01",
                       "",
                       "",
                       "",
@@ -1301,7 +1301,7 @@ export function HistoricalImport({
                       "",
                       "",
                       "",
-                      "Fictional gross and net mismatch scenario",
+                      "gross and net mismatch scenario",
                     ],
                   ])
                 }
@@ -1341,9 +1341,9 @@ export function HistoricalImport({
                   </p>
                 </div>
                 <div className="sm:col-span-2">
-                  <p className="font-semibold">Fictional example row</p>
+                  <p className="font-semibold">example row</p>
                   <p className="mt-1 break-words text-text-muted">
-                    DEMO-HIST-201, Fictional Sample Employee, 2025-08-01,
+                    DEMO-HIST-201, Sample Employee, 2025-08-01,
                     2025-08-31, Permanent Staff, F01, Monthly, 10000.00, 500.00,
                     9500.00.
                   </p>
@@ -1541,11 +1541,8 @@ export function HistoricalImport({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <SectionTitle
               title="Import Details"
-              description="Recorded metadata and read-only records for this local demonstration import."
+              description="Recorded metadata and read-only records for this historical payroll import."
             />
-            {detailBatch.demoFixtureFlag && (
-              <Tag kind="placeholder">Fictional Historical Payroll Sample</Tag>
-            )}
           </div>
         </div>
         <div className="grid gap-6 p-5">
@@ -1632,7 +1629,7 @@ export function HistoricalImport({
             <Alert tone="info" title="Recorded metadata only">
               The filename, source row, original payroll reference, and import
               identifier are retained. The original physical file is not stored
-              as a downloadable binary attachment in this frontend prototype.
+              as a downloadable attachment.
             </Alert>
           </section>
           <div>
@@ -1727,7 +1724,7 @@ export function HistoricalImport({
                       {batch.importId}
                       {batch.demoFixtureFlag && (
                         <span className="mt-1 block">
-                          <Tag kind="placeholder">Fictional Sample</Tag>
+                          
                         </span>
                       )}
                     </span>
@@ -1983,7 +1980,7 @@ export function HistoricalImport({
           : tab === "history"
             ? renderHistory()
             : renderRecords()}
-        <Alert tone="warning" title="Prototype storage and security">
+        <Alert tone="warning" title="storage and security">
           Imported data is stored only in shared frontend session state. It is
           not uploaded to a production database. Production authorization,
           encryption, retention, backups, and authorized correction procedures

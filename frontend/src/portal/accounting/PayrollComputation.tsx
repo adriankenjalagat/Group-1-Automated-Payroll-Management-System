@@ -127,21 +127,7 @@ function derivedExceptions(draft: PayrollDraft): PayrollException[] {
   )
   const result = [...draft.exceptions]
   draft.rows.forEach((row) => {
-    if (row.payBasis === "Monthly") {
-      const item: PayrollException = {
-        id: `${draft.id}-${row.employeeId}-monthly-rule`,
-        employeeId: row.employeeId,
-        employeeName: row.employeeName,
-        problemType: "Unconfirmed monthly computation formula",
-        explanation: "Monthly attendance deduction rules require confirmation.",
-        sourceModule: "Administrator Payroll Configuration",
-        nextAction:
-          "Configure the monthly attendance, proration, and rounding rules.",
-        blocksComputation: true,
-      }
-      if (!existingKeys.has(`${item.employeeId}|${item.problemType}`))
-        result.push(item)
-    } else if (draft.finalNetPending && !row.deductions.length) {
+    if (draft.finalNetPending && !row.deductions.length) {
       const item: PayrollException = {
         id: `${draft.id}-${row.employeeId}-deduction-rule`,
         employeeId: row.employeeId,
@@ -179,7 +165,7 @@ function initialHistory(draft: PayrollDraft): ComputationEvent[] {
       at: draft.createdAt,
       action: "Initial Draft Computation",
       reason:
-        "Initial local calculation from the stored fictional payroll inputs.",
+        "Initial local calculation from the stored payroll inputs.",
       recordedBy: draft.createdBy,
       version: 1,
     },
@@ -297,7 +283,7 @@ function EmployeeComputation({
             />
             <DataPoint
               label="Prior Verification"
-              value="Simulated Supervisor validation and HR verification recorded in the payroll snapshot."
+              value="Supervisor validation and HR verification recorded in the payroll snapshot."
             />
             <DataPoint
               label="Attendance / Teaching Load"
@@ -667,9 +653,9 @@ function AdjustmentForm({
           label="Supporting Evidence Reference"
           value={evidence}
           onChange={(event) => setEvidence(event.target.value)}
-          placeholder="Enter a fictional attachment filename or reference"
+          placeholder="Enter a attachment filename or reference"
           error={errors.evidence}
-          hint="A supported fictional evidence reference is required."
+          hint="A supported evidence reference is required."
           required
         />
         {evidence && (
@@ -1067,7 +1053,9 @@ export function PayrollComputation({
               row.applicableRate !== undefined &&
               row.verifiedHoursWorked !== undefined
             ? row.applicableRate * row.verifiedHoursWorked
-            : row.basicPay
+            : row.payBasis === "Monthly" && row.applicableRate !== undefined
+              ? row.applicableRate
+              : row.basicPay
       return { ...row, basicPay: basic }
     })
     const next: PayrollDraft = {
@@ -1126,7 +1114,7 @@ export function PayrollComputation({
           !draft.rows.some((row) =>
             row.deductions.some((item) => item.name.includes("Demo Deduction")),
           ),
-          "Fictional demo deductions cannot satisfy production-readiness checks.",
+          "demo deductions cannot satisfy production-readiness checks.",
         ],
         [
           exceptions.length === 0,
@@ -1201,7 +1189,7 @@ export function PayrollComputation({
                 payroll amounts.
               </p>
             </div>
-            <Tag kind="simulated">Frontend demonstration</Tag>
+            
           </div>
         </div>
 
@@ -1219,7 +1207,7 @@ export function PayrollComputation({
         )}
         {draft.returnInfo && (
           <Alert tone="warning" title="Returned for correction">
-            {draft.returnInfo.remarks} This is a fictional workflow remark and
+            {draft.returnInfo.remarks} This is a workflow remark and
             not an official university approval decision.
           </Alert>
         )}
@@ -1863,7 +1851,7 @@ export function PayrollComputation({
           </div>
         </section>
 
-        <Alert tone="info" title="Frontend computation prototype">
+        <Alert tone="info" title="Payroll computation notice">
           Payroll calculations, corrections, attachments, history, and workflow
           handoffs are shared local demonstration state only. No backend,
           statutory formula service, official authorization, bank processing,

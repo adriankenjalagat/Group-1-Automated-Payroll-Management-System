@@ -152,6 +152,13 @@ export const roleNav: Record<PortalRole, NavItem[]> = {
         "Where you will track documents sent from HR to the next office in the payroll process.",
     },
     {
+      id: "notifications",
+      label: "Notifications",
+      icon: "bell",
+      description:
+        "Where updates about supervisor-validated submissions and HR workflow handoffs are shown.",
+    },
+    {
       id: "account",
       label: "My Account",
       icon: "user",
@@ -204,6 +211,20 @@ export const roleNav: Record<PortalRole, NavItem[]> = {
       icon: "clock",
       description:
         "Where previous payroll spreadsheets can be validated and retained as read-only historical records.",
+    },
+    {
+      id: "notifications",
+      label: "Notifications",
+      icon: "bell",
+      description:
+        "Where updates about HR transmittals, Cost Center decisions, Budget readiness, and DV status are shown.",
+    },
+    {
+      id: "account",
+      label: "My Account",
+      icon: "user",
+      description:
+        "Where you will view your account information and manage permitted security settings.",
     },
   ],
   Accountant: [

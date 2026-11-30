@@ -15,7 +15,7 @@
 /** A configured payroll period. A missing opens/deadline means the schedule is not yet configured. */
 export type PeriodSchedule = { label: string; opens?: string; deadline?: string }
 
-export type CircumstanceId = 'travel' | 'leave' | 'cto'
+export type CircumstanceId = 'travel' | 'leave' | 'cto' | 'first-salary' | 'last-salary'
 
 export type DocumentRequirement = {
   id: string
@@ -45,67 +45,185 @@ export const circumstanceLabels: Record<CircumstanceId, string> = {
   travel: 'Official Travel',
   leave: 'Leave of Absence',
   cto: 'Compensatory Time-Off (CTO)',
+  'first-salary': 'First Salary (Assumption to Duty)',
+  'last-salary': 'Last Salary / Separation (Clearance)',
 }
+
+const STANDARD_PERIODS: PeriodSchedule[] = [
+  { label: 'July 2026', opens: '2026-08-01', deadline: '2026-08-15' },
+  { label: 'August 2026', opens: '2026-09-01', deadline: '2026-09-15' },
+  { label: 'September 2026', opens: '2026-10-01', deadline: '2026-10-15' },
+  { label: 'October 2026', opens: '2026-11-01', deadline: '2026-11-15' },
+  { label: 'November 2026', opens: '2026-12-01', deadline: '2026-12-15' },
+  { label: 'December 2026', opens: '2027-01-01', deadline: '2027-01-15' },
+]
+
+const DOC_DTR: DocumentRequirement = {
+  id: 'dtr',
+  name: 'Daily Time Record (DTR)',
+  description: 'Your signed record of daily attendance (CS Form 48) for the selected payroll period.',
+  applicability: 'mandatory',
+  confirmation: 'confirmed',
+  instructions:
+    "Must include the Immediate Supervisor's signature before uploading.",
+}
+
+const DOC_FSR: DocumentRequirement = {
+  id: 'fsr',
+  name: 'Faculty Service Record (FSR)',
+  description: 'Your signed Faculty Service Record (Service Form 8 / MSUN-OHRM-FSR) for the selected period.',
+  applicability: 'mandatory',
+  confirmation: 'confirmed',
+  instructions:
+    "Must be certified by your Department / Unit Head before uploading.",
+}
+
+const DOC_IWAR: DocumentRequirement = {
+  id: 'iwar',
+  name: 'Individual Work Accomplishment Report (IWAR)',
+  description: 'Verified accomplishment report required for Job Order and Lecturer payroll claims.',
+  applicability: 'mandatory',
+  confirmation: 'confirmed',
+}
+
+const CONDITIONAL_STANDARD: DocumentRequirement[] = [
+  {
+    id: 'travel-order',
+    name: 'Approved Travel Order & Itinerary (TOF / IOT)',
+    description: 'Applies because Official Travel was selected.',
+    applicability: 'conditional',
+    trigger: 'travel',
+    confirmation: 'confirmed',
+  },
+  {
+    id: 'certificate-of-appearance',
+    name: 'Certificate of Appearance / Travel Completed',
+    description: 'Applies because Official Travel was selected.',
+    applicability: 'conditional',
+    trigger: 'travel',
+    confirmation: 'confirmed',
+  },
+  {
+    id: 'leave-application',
+    name: 'Approved Application for Leave (CS Form No. 6 / LAF)',
+    description: 'Applies because Leave of Absence was selected.',
+    applicability: 'conditional',
+    trigger: 'leave',
+    confirmation: 'confirmed',
+  },
+  {
+    id: 'cto-form',
+    name: 'Approved Application for CTO',
+    description: 'Applies because Compensatory Time-Off (CTO) was selected.',
+    applicability: 'conditional',
+    trigger: 'cto',
+    confirmation: 'confirmed',
+  },
+  {
+    id: 'cad-form',
+    name: 'Certification of Assumption to Duty (CAD)',
+    description: 'Applies because First Salary was selected.',
+    applicability: 'conditional',
+    trigger: 'first-salary',
+    confirmation: 'confirmed',
+  },
+  {
+    id: 'clearance-form',
+    name: 'Clearance Form (CS Form No. 7 / Campus Clearance)',
+    description: 'Applies because Last Salary / Separation was selected.',
+    applicability: 'conditional',
+    trigger: 'last-salary',
+    confirmation: 'confirmed',
+  },
+]
 
 export const payrollTypeConfigs: Record<string, PayrollTypeConfig> = {
   'permanent-staff': {
     id: 'permanent-staff',
     name: 'Payroll for Permanent Staff Employees',
     classification: 'Staff',
-    // Fictional configured schedule. Permanent staff attendance for a period is submitted in the
-    // following month, so each window opens in the month after the period ends. A period with no
-    // dates shows the "not yet configured" state.
-    periods: [
-      { label: 'July 2026', opens: '2026-08-01', deadline: '2026-08-15' },
-      { label: 'August 2026', opens: '2026-09-01', deadline: '2026-09-15' },
-      { label: 'September 2026', opens: '2026-10-01', deadline: '2026-10-15' },
-      { label: 'October 2026', opens: '2026-11-01', deadline: '2026-11-15' },
-      { label: 'November 2026', opens: '2026-12-01', deadline: '2026-12-15' },
-      { label: 'December 2026', opens: '2027-01-01', deadline: '2027-01-15' },
-    ],
-    circumstances: ['travel', 'leave', 'cto'],
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'leave', 'cto', 'first-salary', 'last-salary'],
+    documents: [DOC_DTR, ...CONDITIONAL_STANDARD],
+  },
+  'permanent-faculty': {
+    id: 'permanent-faculty',
+    name: 'Payroll for Permanent Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'leave', 'cto', 'first-salary', 'last-salary'],
+    documents: [DOC_FSR, ...CONDITIONAL_STANDARD],
+  },
+  'contractual-staff': {
+    id: 'contractual-staff',
+    name: 'Payroll for Contractual Staff Employees',
+    classification: 'Staff',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'leave', 'cto', 'first-salary', 'last-salary'],
+    documents: [DOC_DTR, ...CONDITIONAL_STANDARD],
+  },
+  'contractual-faculty': {
+    id: 'contractual-faculty',
+    name: 'Payroll for Contractual Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'leave', 'cto', 'first-salary', 'last-salary'],
+    documents: [DOC_FSR, ...CONDITIONAL_STANDARD],
+  },
+  'job-order-staff': {
+    id: 'job-order-staff',
+    name: 'Payroll for Job Order Staff Employees',
+    classification: 'Staff',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'last-salary'],
     documents: [
-      {
-        id: 'dtr',
-        name: 'Daily Time Record (DTR)',
-        description: 'Your signed record of daily attendance for the selected payroll period.',
-        applicability: 'mandatory',
-        confirmation: 'confirmed',
-        instructions:
-          "The uploaded record must follow the university's existing signature requirements, including the Immediate Supervisor's signature. Prepare and sign it before uploading.",
-      },
-      {
-        id: 'travel-order',
-        name: 'Approved Travel Order',
-        description: 'Applies because Official Travel was selected.',
-        applicability: 'conditional',
-        trigger: 'travel',
-        confirmation: 'confirmed',
-      },
-      {
-        id: 'certificate-of-appearance',
-        name: 'Certificate of Appearance',
-        description: 'Applies because Official Travel was selected.',
-        applicability: 'conditional',
-        trigger: 'travel',
-        confirmation: 'confirmed',
-      },
-      {
-        id: 'leave-application',
-        name: 'Approved Leave Application',
-        description: 'Applies because Leave of Absence was selected.',
-        applicability: 'conditional',
-        trigger: 'leave',
-        confirmation: 'confirmed',
-      },
-      {
-        id: 'cto-form',
-        name: 'Approved CTO Form',
-        description: 'Applies because Compensatory Time-Off (CTO) was selected.',
-        applicability: 'conditional',
-        trigger: 'cto',
-        confirmation: 'confirmed',
-      },
+      DOC_DTR,
+      DOC_IWAR,
+      ...CONDITIONAL_STANDARD.filter(
+        (d) => d.trigger === 'travel' || d.trigger === 'last-salary',
+      ),
+    ],
+  },
+  'job-order-faculty': {
+    id: 'job-order-faculty',
+    name: 'Payroll for Job Order Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'last-salary'],
+    documents: [
+      DOC_FSR,
+      DOC_IWAR,
+      ...CONDITIONAL_STANDARD.filter(
+        (d) => d.trigger === 'travel' || d.trigger === 'last-salary',
+      ),
+    ],
+  },
+  'temporary-staff': {
+    id: 'temporary-staff',
+    name: 'Payroll for Temporary Staff Employees',
+    classification: 'Staff',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'leave', 'cto', 'first-salary', 'last-salary'],
+    documents: [DOC_DTR, ...CONDITIONAL_STANDARD],
+  },
+  'temporary-faculty': {
+    id: 'temporary-faculty',
+    name: 'Payroll for Temporary Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel', 'leave', 'cto', 'first-salary', 'last-salary'],
+    documents: [DOC_FSR, ...CONDITIONAL_STANDARD],
+  },
+  'lecturer-faculty': {
+    id: 'lecturer-faculty',
+    name: 'Payroll for Lecturer Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: ['travel'],
+    documents: [
+      DOC_FSR,
+      DOC_IWAR,
+      ...CONDITIONAL_STANDARD.filter((d) => d.trigger === 'travel'),
     ],
   },
 }
@@ -200,7 +318,7 @@ export function validateFile(file: File, rules: FileRules = fileRules): string |
 // Submission windows. Availability labels are interface indicators, not SRS submission statuses.
 // ---------------------------------------------------------------------------------------------
 
-/** Fixed fictional "today" so the fictional schedule above behaves predictably in the prototype. */
+/** Fixed "today" so the schedule above behaves predictably in the prototype. */
 export const DEMO_TODAY = '2026-12-03'
 
 export type Availability = 'Open' | 'Upcoming' | 'Closed' | 'Not configured'

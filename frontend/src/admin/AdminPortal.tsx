@@ -2,8 +2,9 @@ import clsx from 'clsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiClient } from '../api/client'
 import logo from '../assets/logo.png'
-import { Icon, type IconName } from '../MsuPayroll'
-import type { MockUser } from '../auth/mockData'
+import { Button, Icon, type IconName } from '../MsuPayroll'
+import type { MockUser, Role } from '../auth/mockData'
+import { DevUserSwitcher } from '../portal/shared/DevUserSwitcher'
 import { Dashboard } from './Dashboard'
 import {
   UserManagement,
@@ -14,184 +15,46 @@ import { PayrollConfiguration } from './PayrollConfiguration'
 import { AuditLogs } from './AuditLogs'
 import { MyAccount, profileFor } from '../account/MyAccount'
 import { seedActivity, seedNotifications, seedUsers, formatDateTime, type Activity, type AdminUser } from './data'
-import { Avatar, Toasts, usePopover, type ToastItem } from './ui'
+import { Toasts, type ToastItem } from './ui'
+import {
+  PortalAccountMenu,
+  PortalHeaderBell,
+  PortalNotificationsPage,
+  PortalPageHeader,
+  ThemeToggle,
+  useTheme,
+  type PortalNoticeItem,
+} from '../portal/shared/PortalUi'
 
-export type Page = 'dashboard' | 'users' | 'payroll' | 'audit' | 'account'
+export type Page = 'dashboard' | 'users' | 'payroll' | 'audit' | 'notifications' | 'account'
 
-const nav: { page: Page; label: string; icon: IconName; soon?: boolean }[] = [
+const nav: { page: Page; label: string; icon: IconName }[] = [
   { page: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { page: 'users', label: 'User Management', icon: 'users' },
   { page: 'payroll', label: 'Payroll Configuration', icon: 'sliders' },
   { page: 'audit', label: 'Audit Logs', icon: 'clipboard' },
+  { page: 'notifications', label: 'Notifications', icon: 'bell' },
   { page: 'account', label: 'My Account', icon: 'user' },
 ]
 
-const titles: Record<Page, string> = {
-  dashboard: 'System Overview', users: 'User Management', payroll: 'Payroll Configuration', audit: 'Audit Logs', account: 'My Account',
-}
-
-function useTheme() {
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem('msu-theme')
-    return saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches
-  })
-  useEffect(() => { localStorage.setItem('msu-theme', dark ? 'dark' : 'light') }, [dark])
-  return [dark, setDark] as const
-}
-
-function SidebarNav({ page, onGo, onSignOut }: { page: Page; onGo: (p: Page) => void; onSignOut: () => void }) {
-  return (
-    <nav aria-label="Administrator" className="grid gap-1">
-      {nav.map((n) => {
-        const active = n.page === page
-        return (
-          <button
-            key={n.page}
-            type="button"
-            onClick={() => onGo(n.page)}
-            aria-current={active ? 'page' : undefined}
-            className={clsx(
-              'flex items-center gap-3 min-h-11 py-1.5 rounded-control text-sm cursor-pointer transition-colors px-3',
-              active ? 'bg-accent text-on-accent font-semibold' : 'text-text-muted hover:bg-info-soft hover:text-text font-medium',
-            )}
-          >
-            <Icon name={n.icon} size={20} className="shrink-0" />
-            <span className="flex-1 text-left">{n.label}</span>
-            {n.soon && <span className={clsx('shrink-0 rounded-full border border-dashed px-2 py-0.5 text-xs font-medium', active ? 'border-on-accent/50 text-on-accent' : 'border-border-strong text-text-muted')}>Placeholder</span>}
-          </button>
-        )
-      })}
-      <button type="button" onClick={onSignOut} className="mt-2 flex items-center gap-3 min-h-11 py-1.5 px-3 rounded-control text-sm font-medium text-text-muted hover:bg-info-soft hover:text-text cursor-pointer transition-colors">
-        <Icon name="logout" size={20} className="shrink-0" />
-        <span className="flex-1 text-left">Sign Out</span>
-      </button>
-    </nav>
-  )
-}
-
-function Brand() {
-  return (
-    <div className="flex items-center gap-3 h-16 pl-5 pr-2 shrink-0">
-      <img src={logo} alt="Mindanao State University at Naawan seal" className="size-9 shrink-0" />
-      <div className="min-w-0 leading-tight">
-        <p className="font-semibold">MSU–Naawan</p>
-        <p className="text-xs text-text-muted">Administrator portal</p>
-      </div>
-    </div>
-  )
-}
-
-function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
-  const layer = 'absolute inset-0 grid place-items-center transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none'
-  const on = 'scale-100 opacity-100 blur-0'
-  const off = 'scale-[0.25] opacity-0 blur-[4px]'
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={dark}
-      aria-label="Dark mode"
-      title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="relative size-10 rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer"
-    >
-      <span className={clsx(layer, dark ? off : on)}><Icon name="sun" size={19} /></span>
-      <span className={clsx(layer, dark ? on : off)}><Icon name="moon" size={19} /></span>
-    </button>
-  )
-}
-
-function Notifications() {
-  const { open, setOpen, ref } = usePopover()
-  const [items, setItems] = useState(seedNotifications)
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        data-trigger
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-label={items.length ? `Notifications, ${items.length} unread` : 'Notifications'}
-        className="relative size-10 grid place-items-center rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer"
-      >
-        <Icon name="bell" size={19} />
-        {items.length > 0 && (
-          <span aria-hidden="true" className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-accent text-on-accent text-[0.625rem] font-bold grid place-items-center tabular-nums">{items.length}</span>
-        )}
-      </button>
-      {open && (
-        <div className="elevate absolute right-0 mt-2 w-[22rem] max-w-[calc(100vw-1.5rem)] rounded-card bg-surface p-4 z-30">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold">Notifications</h2>
-            {items.length > 0 && (
-              <button type="button" onClick={() => setItems([])} className="text-xs font-medium text-primary underline underline-offset-4 cursor-pointer">Mark all as read</button>
-            )}
-          </div>
-          {items.length === 0 ? (
-            <div className="py-6 text-center">
-              <p className="text-sm font-medium">You are all caught up</p>
-              <p className="text-xs text-text-muted mt-1">Account alerts, such as locked or unactivated accounts, appear here.</p>
-            </div>
-          ) : (
-            <ul className="grid gap-3">
-              {items.map((n) => (
-                <li key={n.id} className="text-sm">
-                  <p className="font-medium">{n.title}</p>
-                  <p className="text-xs text-text-muted">{n.text}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function AccountMenu({ user, onGo, onSignOut }: { user: MockUser; onGo: (p: Page) => void; onSignOut: () => void }) {
-  const { open, setOpen, ref } = usePopover()
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        data-trigger
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-label={`Account menu for ${user.name}`}
-        className="flex items-center gap-2 h-10 pl-1 pr-2 rounded-control hover:bg-info-soft cursor-pointer"
-      >
-        <Avatar name={user.name} />
-        <span className="hidden md:block text-sm font-medium max-w-40 truncate">{user.name}</span>
-        <Icon name="chevronDown" size={16} className="text-text-muted" />
-      </button>
-      {open && (
-        <div className="elevate absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-card bg-surface p-2 z-30">
-          <div className="px-3 py-2.5">
-            <p className="text-sm font-semibold">{user.name}</p>
-            <p className="text-xs text-text-muted break-all">{user.email}</p>
-            <p className="text-xs text-text-muted mt-1">System Administrator</p>
-          </div>
-          <div className="border-t border-border my-1" />
-          <button type="button" onClick={() => { setOpen(false); onGo('account') }} className="w-full flex items-center gap-3 h-10 px-3 rounded-control text-sm hover:bg-info-soft cursor-pointer">
-            <Icon name="user" size={17} /> My account
-          </button>
-          <button type="button" onClick={onSignOut} className="w-full flex items-center gap-3 h-10 px-3 rounded-control text-sm hover:bg-info-soft cursor-pointer">
-            <Icon name="logout" size={17} /> Sign out
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-export function AdminPortal({ user, onSignOut }: { user: MockUser; onSignOut: () => void }) {
+export function AdminPortal({
+  user,
+  onSignOut,
+  onSwitchUser,
+}: {
+  user: MockUser
+  onSignOut: () => void
+  onSwitchUser?: (user: MockUser, role: Role) => void
+}) {
   const [dark, setDark] = useTheme()
   const [page, setPage] = useState<Page>('dashboard')
   const [drawer, setDrawer] = useState(() => window.innerWidth >= 1024)
-  const [users, setUsers] = useState<AdminUser[]>(seedUsers)
+  const [users] = useState<AdminUser[]>([])
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([])
-  const [activity, setActivity] = useState<Activity[]>(seedActivity)
+  const [activity, setActivity] = useState<Activity[]>([])
   const [preset, setPreset] = useState<UserPreset>({})
   const [toasts, setToasts] = useState<ToastItem[]>([])
+  const [notifications, setNotifications] = useState<PortalNoticeItem[]>([])
   const first = useRef(true)
   const toastId = useRef(0)
 
@@ -251,6 +114,12 @@ export function AdminPortal({ user, onSignOut }: { user: MockUser; onSignOut: ()
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), [])
 
+  const unreadCount = notifications.filter((n) => !n.read).length
+  const markRead = (id: string) =>
+    setNotifications((items) => items.map((n) => (n.id === id ? { ...n, read: true } : n)))
+  const markAllRead = () =>
+    setNotifications((items) => items.map((n) => ({ ...n, read: true })))
+
   return (
     <div className={dark ? 'dark' : undefined}>
       <div className="min-h-dvh bg-canvas text-text flex">
@@ -261,12 +130,61 @@ export function AdminPortal({ user, onSignOut }: { user: MockUser; onSignOut: ()
         {drawer && (
           <div className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-auto lg:shrink-0">
             <div className="absolute inset-0 bg-deep/30 lg:hidden" onClick={() => setDrawer(false)} aria-hidden="true" />
-            <aside aria-label="Menu" className="absolute inset-y-0 left-0 w-80 max-w-[88vw] bg-surface flex flex-col pt-[env(safe-area-inset-top)] elevate overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-72 lg:max-w-none lg:border-r lg:border-border">
-              <div className="border-b border-border">
-                <Brand />
+            <aside aria-label="Menu" className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface flex flex-col pt-[env(safe-area-inset-top)] border-r border-border overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:max-w-none">
+              <div className="flex items-center gap-3 h-16 pl-5 pr-4 shrink-0 border-b border-border">
+                <img src={logo} alt="Mindanao State University at Naawan seal" className="size-9 shrink-0" />
+                <div className="min-w-0 leading-tight">
+                  <p className="font-semibold">MSU–Naawan</p>
+                  <p className="text-xs text-text-muted truncate">System Administrator portal</p>
+                </div>
               </div>
-              <div className="px-4 py-4 overflow-y-auto"><SidebarNav page={page} onGo={(p) => go(p)} onSignOut={onSignOut} /></div>
-              <p className="mt-auto px-5 py-4 border-t border-border text-xs text-text-muted">Prototype with fictional data</p>
+              <div className="px-4 py-4 overflow-y-auto">
+                <nav aria-label="System Administrator portal" className="grid gap-1">
+                  {nav.map((n) => {
+                    const active = n.page === page
+                    return (
+                      <button
+                        key={n.page}
+                        type="button"
+                        onClick={() => go(n.page)}
+                        aria-current={active ? 'page' : undefined}
+                        className={clsx(
+                          'flex items-center gap-3 min-h-11 py-1.5 px-3 rounded-control text-sm cursor-pointer transition-colors',
+                          active ? 'bg-accent text-on-accent font-semibold' : 'text-text-muted hover:bg-info-soft hover:text-text font-medium',
+                        )}
+                      >
+                        <Icon name={n.icon} size={20} className="shrink-0" />
+                        <span className="flex-1 text-left">{n.label}</span>
+                      </button>
+                    )
+                  })}
+                </nav>
+              </div>
+              <div className="mt-auto">
+                {onSwitchUser && (
+                  <DevUserSwitcher
+                    currentUsername={user.username}
+                    currentRole="System Administrator"
+                    onSwitch={onSwitchUser}
+                  />
+                )}
+                <div className="border-t border-border px-5 py-4">
+                  <p className="text-xs uppercase tracking-wider font-semibold text-text-muted">Access Level</p>
+                  <p className="mt-1 text-sm font-semibold text-text">System Administrator</p>
+                  <p className="text-xs text-text-muted truncate">{user.office}</p>
+                </div>
+                <div className="border-t border-border px-4 py-3">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={onSignOut}
+                    className="min-h-11 w-full justify-start gap-3 rounded-control border-0 px-3 py-1.5 text-sm font-medium text-text-muted shadow-none hover:bg-info-soft hover:text-text"
+                  >
+                    <Icon name="logout" size={20} className="shrink-0" />
+                    <span className="flex-1 text-left">Sign Out</span>
+                  </Button>
+                </div>
+              </div>
             </aside>
           </div>
         )}
@@ -277,16 +195,30 @@ export function AdminPortal({ user, onSignOut }: { user: MockUser; onSignOut: ()
               <button type="button" onClick={() => setDrawer((d) => !d)} aria-label={drawer ? 'Hide menu' : 'Show menu'} aria-expanded={drawer} className="size-10 grid place-items-center rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer">
                 <Icon name="menu" size={20} />
               </button>
-              <h1 id="page-title" tabIndex={-1} className="flex-1 min-w-0 text-lg sm:text-xl font-semibold truncate">{titles[page]}</h1>
+              <p className="flex-1 min-w-0 text-sm sm:text-base font-semibold truncate text-text">
+                System Administrator
+                <span className="hidden sm:inline text-text-muted font-normal">
+                  {' '}/ {nav.find((n) => n.page === page)?.label ?? 'Dashboard'}
+                </span>
+              </p>
+              <PortalHeaderBell
+                unreadCount={unreadCount}
+                recent={notifications}
+                onOpenAll={() => go('notifications')}
+                onMarkAllRead={markAllRead}
+              />
               <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
-              <Notifications />
-              <AccountMenu user={user} onGo={go} onSignOut={onSignOut} />
+              <PortalAccountMenu
+                user={user}
+                roleLabel="System Administrator"
+                onMyAccount={() => go('account')}
+                onSignOut={onSignOut}
+              />
             </div>
           </header>
 
-          <main id="main" className="flex-1 px-3 sm:px-6 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-            <div className="mx-auto max-w-6xl grid gap-6">
-              <p className="text-xs text-text-muted">Prototype with fictional data. Nothing is saved or sent.</p>
+          <main id="main" className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <div className={clsx('mx-auto w-full grid gap-6 transition-[max-width] duration-200', drawer ? 'max-w-6xl' : 'max-w-[96rem]')}>
               {page === 'dashboard' && <Dashboard users={users} activity={activity} onGo={go} />}
               {page === 'users' && (
                 <UserManagement
@@ -305,7 +237,28 @@ export function AdminPortal({ user, onSignOut }: { user: MockUser; onSignOut: ()
               {page === 'audit' && (
                 <AuditLogs activity={activity} />
               )}
-              {page === 'account' && <MyAccount profile={profileFor(user, 'System Administrator')} lastSignIn={formatDateTime('2026-10-26T08:12:00')} onAudit={record} />}
+              {page === 'notifications' && (
+                <PortalNotificationsPage
+                  subtitle="System account alerts, security notices, and administrative workflow updates."
+                  items={notifications}
+                  onMarkRead={markRead}
+                  onMarkAllRead={markAllRead}
+                />
+              )}
+              {page === 'account' && (
+                <div className="grid gap-6">
+                  <PortalPageHeader
+                    title="My Account"
+                    subtitle="Manage your personal information, official profile details, and account security."
+                  />
+                  <MyAccount
+                    hideHeading
+                    profile={profileFor(user, 'System Administrator')}
+                    lastSignIn={formatDateTime('2026-10-26T08:12:00')}
+                    onAudit={record}
+                  />
+                </div>
+              )}
             </div>
           </main>
         </div>

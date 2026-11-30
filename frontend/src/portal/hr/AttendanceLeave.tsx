@@ -81,7 +81,7 @@ function AttendanceDetails({
   const missing = record.entries.filter((entry) => !entry.timeIn || !entry.timeOut).length
   return (
     <Modal title="Attendance Details" onClose={onClose} wide>
-      <Tag kind="placeholder">Fictional attendance record</Tag>
+      
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-3">
         <DataPoint label="Employee" value={employee.name} />
         <DataPoint label="Employee ID" value={employee.employeeId} />
@@ -119,7 +119,7 @@ function AttendanceDetails({
           <DataPoint label="Recorded Undertime" value={String(record.recordedUndertime)} />
         </dl>
         <p className="mt-3 text-xs leading-relaxed text-text-muted">
-          These are recorded fictional values. Work schedules and grace rules are not configured, so this interface does not calculate attendance penalties or payroll amounts.
+          These are recorded values. Work schedules and grace rules are not configured, so this interface does not calculate attendance penalties or payroll amounts.
         </p>
       </section>
 
@@ -162,7 +162,7 @@ const validImportRows: ImportRow[] = [
 ]
 const invalidImportRows: ImportRow[] = [
   { employeeId: 'EMP-001', date: '2026-11-08', timeIn: '08:03', timeOut: '', valid: false, error: 'Missing required Time Out value.', overlaps: false },
-  { employeeId: 'EMP-999', date: '11/09/26', timeIn: '25:00', timeOut: '17:00', valid: false, error: 'Unknown Employee ID, invalid prototype date, and invalid time format.', overlaps: false },
+  { employeeId: 'EMP-999', date: '11/09/26', timeIn: '25:00', timeOut: '17:00', valid: false, error: 'Unknown Employee ID, invalid date, and invalid time format.', overlaps: false },
 ]
 
 function ImportWorkflow({
@@ -206,7 +206,7 @@ function ImportWorkflow({
                   field: 'Time In' as const,
                   previousValue: entry.timeIn || 'Missing',
                   newValue: row.timeIn,
-                  reason: 'Explicitly confirmed fictional overlapping import.',
+                  reason: 'Explicitly confirmed overlapping import.',
                 }] : []),
                 ...(entry.timeOut !== row.timeOut ? [{
                   id: `IMPORT-HISTORY-OUT-${Date.now()}`,
@@ -214,7 +214,7 @@ function ImportWorkflow({
                   field: 'Time Out' as const,
                   previousValue: entry.timeOut || 'Missing',
                   newValue: row.timeOut,
-                  reason: 'Explicitly confirmed fictional overlapping import.',
+                  reason: 'Explicitly confirmed overlapping import.',
                 }] : []),
               ],
             } : entry)
@@ -229,7 +229,7 @@ function ImportWorkflow({
             }]
           }
           existingRecord.source = 'Biometric System Import'
-          existingRecord.reviewNotes = 'Updated through a confirmed fictional demonstration import.'
+          existingRecord.reviewNotes = 'Updated through a confirmed Payroll import.'
         } else if (employees.some((employee) => employee.employeeId === row.employeeId)) {
           attendanceRecords = [...attendanceRecords, {
             id: `DEMO-ATT-IMPORTED-${Date.now()}-${row.employeeId}`,
@@ -248,7 +248,7 @@ function ImportWorkflow({
             recordedAbsences: 0,
             recordedUndertime: 0,
             reviewIndicator: 'Available',
-            reviewNotes: 'Created through a fictional demonstration import.',
+            reviewNotes: 'Created through a Payroll import.',
             includedInApprovedPayroll: false,
           }]
         }
@@ -393,7 +393,7 @@ function ConcernWorkspace({
       <div>
         <Button type="button" variant="link" onClick={onBack} className="-ml-1 mb-3"><Icon name="arrowLeft" size={16} /> Back to Attendance Concerns</Button>
         <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">Review Attendance Concern</p>
-        <p className="mt-2 text-sm text-text-muted">{concern.id} · Fictional demonstration concern</p>
+        <p className="mt-2 text-sm text-text-muted">{concern.id} · Payroll concern</p>
       </div>
 
       <section className="rounded-card bg-surface p-5 elevate sm:p-6">
@@ -416,7 +416,7 @@ function ConcernWorkspace({
 
       {concern.includedInApprovedPayroll || record.includedInApprovedPayroll ? (
         <Alert tone="danger" title="Read-only approved-payroll record">
-          This attendance information is marked as incorporated into an approved payroll. It cannot be corrected in this prototype, and the original record is preserved.
+          This attendance information is marked as incorporated into an approved payroll. It cannot be corrected in the system, and the original record is preserved.
         </Alert>
       ) : concern.hrVerification ? (
         <section className="rounded-card bg-surface p-5 elevate sm:p-6">
@@ -427,14 +427,14 @@ function ConcernWorkspace({
             <DataPoint label="Reason" value={concern.hrVerification.reason} />
             <DataPoint label="Supporting Reference" value={concern.hrVerification.reference || 'Not provided'} muted={!concern.hrVerification.reference} />
           </dl>
-          <p className="mt-4 text-xs text-text-muted">Recorded locally for demonstration. This is not a real authorized university correction.</p>
+          <p className="mt-4 text-xs text-text-muted">Recorded locally for payroll processing. This is not a real authorized university correction.</p>
         </section>
       ) : (
         <section className="rounded-card bg-surface p-5 elevate sm:p-6">
           <p role="heading" aria-level={2} className="text-lg font-semibold">Record HR Verification / Correction</p>
           <div className="mt-4">
             {concern.logbookReference && concern.supervisorVerification ? (
-              <Alert tone="info" title="Supervisor verification evidence recorded">A supporting logbook reference and fictional supervisor verification are available. HR must still deliberately record any correction.</Alert>
+              <Alert tone="info" title="Supervisor verification evidence recorded">A supporting logbook reference and supervisor verification are available. HR must still deliberately record any correction.</Alert>
             ) : (
               <Alert tone="warning" title="HR verification required">No complete logbook-supported supervisor verification is available. An employee explanation alone does not verify the entry.</Alert>
             )}
@@ -529,11 +529,11 @@ function ApprovedRecordForm({
           <TextField label="Start Date" type="date" value={draft.startDate} onChange={(event) => set('startDate', event.target.value)} error={errors.startDate} />
           <TextField label="End Date" type="date" value={draft.endDate} onChange={(event) => set('endDate', event.target.value)} error={errors.endDate} />
         </div>
-        <TextField label={referenceLabel} value={draft.reference} onChange={(event) => set('reference', event.target.value)} placeholder="Optional fictional approval reference" />
+        <TextField label={referenceLabel} value={draft.reference} onChange={(event) => set('reference', event.target.value)} placeholder="Optional approval reference" />
         <TextField label="Notes (optional)" value={draft.notes} onChange={(event) => set('notes', event.target.value)} />
         {record && <TextField label="Correction Reason" value={draft.correctionReason} onChange={(event) => set('correctionReason', event.target.value)} error={errors.correctionReason} />}
         <Alert tone="info" title="Already-approved information only">
-          This records an existing fictional approval. It does not approve leave, issue a Travel Order, calculate leave pay, or convert CTO into salary.
+          This records an existing approval. It does not approve leave, issue a Travel Order, calculate leave pay, or convert CTO into salary.
         </Alert>
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
@@ -557,7 +557,7 @@ function ApprovedRecordDetails({
     <Modal title="Approved Record Details" onClose={onClose} wide>
       {record.includedInApprovedPayroll && (
         <Alert tone="warning" title="Read-only approved-payroll record">
-          This fictional record is marked as incorporated into an approved payroll and cannot be corrected.
+          This record is marked as incorporated into an approved payroll and cannot be corrected.
         </Alert>
       )}
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
@@ -809,7 +809,7 @@ export function AttendanceLeave({
           ...record,
           entries,
           reviewIndicator: stillOpen ? record.reviewIndicator : 'Available' as const,
-          reviewNotes: 'Attendance concern verified or corrected locally for demonstration; previous value retained.',
+          reviewNotes: 'Attendance concern verified or corrected locally for payroll processing; previous value retained.',
         }
       }),
     }))
@@ -928,7 +928,7 @@ export function AttendanceLeave({
         <div>
           <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">Attendance &amp; Leave</p>
           <p className="mt-2 text-sm leading-relaxed text-text-muted">Review employee attendance, resolve attendance concerns, and record approved leave and travel.</p>
-          <div className="mt-2"><Tag kind="placeholder">Prototype · fictional attendance information</Tag></div>
+          
         </div>
 
         {notice && (
@@ -1034,10 +1034,10 @@ export function AttendanceLeave({
         </section>
 
         <Alert tone="info" title="Attendance information for future payroll integration">
-          This module maintains fictional attendance and approved-record information only. It does not compute salary, deductions, payroll drafts, or submission workflow statuses.
+          This module maintains attendance and approved-record information only. It does not compute salary, deductions, payroll drafts, or submission workflow statuses.
         </Alert>
 
-        {demoFlag('states') && <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs text-text-muted"><span className="font-semibold text-text">Prototype only.</span> Preview attendance data states.</p><div className="grid shrink-0 grid-cols-3 gap-1 rounded-control bg-canvas p-1" role="group" aria-label="Preview attendance data state">{([['loaded', 'Records'], ['empty', 'No records'], ['error', 'Load error']] as const).map(([id, label]) => <Button key={id} type="button" variant="secondary" aria-pressed={dataState === id} onClick={() => { setDataState(id); clearFilters() }} className={clsx('h-10 border-0 px-3 shadow-none', dataState === id ? 'bg-surface font-semibold elevate' : 'bg-transparent text-text-muted')}>{label}</Button>)}</div></div>}
+        {demoFlag('states') && <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs text-text-muted"><span className="font-semibold text-text">only.</span> Preview attendance data states.</p><div className="grid shrink-0 grid-cols-3 gap-1 rounded-control bg-canvas p-1" role="group" aria-label="Preview attendance data state">{([['loaded', 'Records'], ['empty', 'No records'], ['error', 'Load error']] as const).map(([id, label]) => <Button key={id} type="button" variant="secondary" aria-pressed={dataState === id} onClick={() => { setDataState(id); clearFilters() }} className={clsx('h-10 border-0 px-3 shadow-none', dataState === id ? 'bg-surface font-semibold elevate' : 'bg-transparent text-text-muted')}>{label}</Button>)}</div></div>}
       </div>
 
       {selectedAttendance && selectedAttendanceEmployee && <AttendanceDetails record={selectedAttendance} employee={selectedAttendanceEmployee} approvedRecords={state.approvedRecords} onClose={() => setAttendanceId(null)} />}

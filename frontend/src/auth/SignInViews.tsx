@@ -192,8 +192,8 @@ export function RecoveryConfirmation({
       </div>
       {onOpenLink && (
         <div className="mt-6 rounded-control border border-dashed border-border-strong p-3 text-xs text-text-muted">
-          <p className="font-semibold text-text mb-1">Prototype only</p>
-          No email is sent. <button type="button" onClick={onOpenLink} className="text-primary underline underline-offset-2 cursor-pointer">Open the simulated reset link</button>.
+          <p className="font-semibold text-text mb-1">Password Reset Link</p>
+          <button type="button" onClick={onOpenLink} className="text-primary underline underline-offset-2 cursor-pointer">Open the password reset link</button>.
         </div>
       )}
     </>

@@ -4,6 +4,7 @@ import { Alert, Button, Icon, TextField } from '../../MsuPayroll'
 import { Modal, SelectField, Tag } from '../../admin/ui'
 import { activeRequirements, payrollTypeConfigs, type DocumentRequirement } from '../newSubmission/config'
 import { Pagination, usePaged } from './ui'
+import { PayrollTimeline, buildSubmissionTimeline } from '../shared/PayrollTimeline'
 import { currentAssignment, payrollConfig, type HrEmployee } from './hrData'
 import type { VerificationSubmission } from './DocumentVerification'
 
@@ -138,16 +139,16 @@ function validationFor(records: EligibleRecord[], selectedIds: string[], transmi
 function DocumentPreview({ requirement, filename, previewAvailable, onClose }: { requirement: DocumentRequirement; filename: string; previewAvailable: boolean; onClose: () => void }) {
   return (
     <Modal title="Document Preview" onClose={onClose}>
-      <Tag kind="placeholder">Read-only fictional attachment reference</Tag>
+      
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
         <DataPoint label="Document" value={requirement.name} />
         <DataPoint label="Filename" value={filename} />
       </dl>
       <div className="mt-4">
-        <Alert tone={previewAvailable ? 'info' : 'warning'} title={previewAvailable ? 'Prototype preview available' : 'File preview unavailable'}>
+        <Alert tone={previewAvailable ? 'info' : 'warning'} title={previewAvailable ? 'preview available' : 'File preview unavailable'}>
           {previewAvailable
-            ? 'The file reference is available. Official document contents are not generated or edited in this prototype.'
-            : 'The attachment reference exists, but this fictional file has no supported preview.'}
+            ? 'The file reference is available. Official document contents are not generated or edited in the system.'
+            : 'The attachment reference exists, but this file has no supported preview.'}
         </Alert>
       </div>
       <div className="mt-5 flex justify-end"><Button type="button" variant="secondary" onClick={onClose}>Close Preview</Button></div>
@@ -234,7 +235,7 @@ function ConfirmIssue({ records, onClose, onConfirm, issuing }: { records: Eligi
         <DataPoint label="Number of Submissions" value={String(records.length)} />
       </dl>
       <div className="mt-4"><Alert tone="warning" title="Statuses change after confirmation">After issuance, the included submissions will be marked Transmitted and removed from the Ready for Transmittal queue.</Alert></div>
-      <p className="mt-3 text-xs leading-relaxed text-text-muted">Prototype only. No record is delivered to a real Accounting backend.</p>
+      <p className="mt-3 text-xs leading-relaxed text-text-muted">only. No record is delivered to a real Accounting backend.</p>
       <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <Button type="button" variant="secondary" onClick={onClose} disabled={issuing}>Cancel</Button>
         <Button type="button" onClick={onConfirm} loading={issuing}>{issuing ? 'Recording…' : 'Confirm Transmittal'}</Button>
@@ -292,7 +293,7 @@ function PrepareWorkspace({ records, validation, issuedBy, onBack, onCancel, onI
 function SuccessDialog({ onView, onHistory, onClose }: { onView: () => void; onHistory: () => void; onClose: () => void }) {
   return (
     <Modal title="Transmittal Recorded" onClose={onClose}>
-      <Alert tone="success" title="Local prototype issuance complete">The electronic transmittal has been recorded in this demonstration. The included submissions are now marked Transmitted.</Alert>
+      <Alert tone="success" title="Electronic transmittal recorded">The electronic transmittal has been recorded in the system. The included submissions are now marked Transmitted.</Alert>
       <p className="mt-4 text-sm text-text-muted">Actual delivery to the Accounting Section requires production system integration.</p>
       <div className="mt-5 grid gap-3 sm:grid-cols-3"><Button type="button" variant="secondary" onClick={onClose}>Close</Button><Button type="button" variant="secondary" onClick={onHistory}>Go to History</Button><Button type="button" onClick={onView}>View Transmittal</Button></div>
     </Modal>
@@ -303,6 +304,17 @@ function TransmittalDetails({ record, linkedSubmissions, onViewSubmission, onClo
   return (
     <Modal title="Electronic Transmittal Details" onClose={onClose} wide>
       <p className="-mt-2 text-sm text-text-muted">Read-only record of the selected electronic transmittal.</p>
+      <div className="mt-4">
+        <PayrollTimeline
+          highlightRole="HR Office"
+          data={buildSubmissionTimeline({
+            reference: record.id,
+            status: 'Transmitted',
+            transmittedAt: record.issuedAt,
+            transmittalId: record.id,
+          })}
+        />
+      </div>
       <section className="mt-5"><p role="heading" aria-level={3} className="text-sm font-semibold">Transmittal Information</p><dl className="mt-3 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2"><DataPoint label="Transmittal ID" value={record.id} /><DataPoint label="Date Issued" value={dateTime.format(new Date(record.issuedAt))} /><DataPoint label="Prepared / Issued By" value={record.issuedBy} /><DataPoint label="Receiving Office" value={record.receivingOffice ?? 'Accounting Section'} /><DataPoint label="Payroll Type" value={record.payrollTypeName} /><DataPoint label="Payroll Period" value={record.payrollPeriod} /><DataPoint label="Fund Source" value={record.fund} /><DataPoint label="Total Employees" value={String(new Set(record.included.map((item) => item.employeeId)).size)} /><DataPoint label="Total Submissions" value={String(record.included.length)} /></dl></section>
       <section className="mt-5"><p role="heading" aria-level={3} className="text-sm font-semibold">Employee List &amp; Document References</p><ul className="mt-3 divide-y divide-border rounded-control border border-border">{record.included.map((item) => <li key={item.submissionId} className="p-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><DataPoint label="Employee" value={`${item.employeeId} · ${item.employeeName}`} /><DataPoint label="Submission ID" value={item.submissionId} /><DataPoint label="Payroll Group" value={`${item.payrollTypeName} · ${item.payrollPeriod} · ${item.fund}`} /><div><dt className="text-xs font-medium text-text-muted">Status at Issuance</dt><dd className="mt-1"><StatusBadge status={item.statusAtIssuance ?? 'Verified'} /></dd></div></div>{item.attachments?.length ? <p className="mt-3 text-xs text-text-muted break-all">Document references: {item.attachments.map((attachment) => attachment.filename).join(', ')}</p> : null}<Button type="button" variant="link" onClick={() => onViewSubmission(item.submissionId)} disabled={!linkedSubmissions.some((submission) => submission.id === item.submissionId)} className="mt-2">View Submission</Button></li>)}</ul></section>
       <section className="mt-5"><p role="heading" aria-level={3} className="text-sm font-semibold">Verification History</p><ul className="mt-3 grid gap-2">{record.included.map((item) => <li key={item.submissionId} className="rounded-control bg-canvas p-3 text-sm"><p className="font-medium">{item.employeeName} · {item.submissionId}</p><p className="mt-1 text-xs text-text-muted">Supervisor Validation: {item.supervisorValidatedAt ? dateTime.format(new Date(item.supervisorValidatedAt)) : 'Not recorded'} · HR Verification: {item.hrVerifiedAt ? dateTime.format(new Date(item.hrVerifiedAt)) : 'Not recorded'} · Transmittal Issuance: {dateTime.format(new Date(record.issuedAt))}</p></li>)}</ul></section>

@@ -5,6 +5,10 @@ import { Tag } from "../../admin/ui"
 import type { DvRecord } from "./dvData"
 import type { HistoricalImportBatch } from "./historicalData"
 import type { PayrollDraft } from "./payrollData"
+import {
+  PayrollTimeline,
+  buildRoleOverviewTimeline,
+} from "../shared/PayrollTimeline"
 
 type ApprovalView = "progress" | "return"
 type DvView = "review" | "progress" | "return"
@@ -393,7 +397,7 @@ export function AccountingDashboard({
         reference: record.id,
         type: "DV Ready for Review",
         description:
-          "A fictional demonstration voucher has recorded prerequisite completion and is ready for Accounting checking.",
+          "A Payroll voucher has recorded prerequisite completion and is ready for Accounting checking.",
         period: record.period,
         stage: record.stage,
         meta: `${record.payrollTypeName} · ${record.fund}`,
@@ -581,11 +585,10 @@ export function AccountingDashboard({
         </Button>
       </div>
 
-      <Alert tone="info" title="Frontend operational overview">
-        Counts and previews use the same local session records as the Accounting
-        modules. Opening the Dashboard does not create, approve, release, or pay
-        any payroll or voucher.
-      </Alert>
+      <PayrollTimeline
+        highlightRole="Accounting"
+        data={buildRoleOverviewTimeline("Accounting")}
+      />
 
       <TextField
         label="Search Dashboard Records"
@@ -920,7 +923,7 @@ export function AccountingDashboard({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold">{record.id}</p>
-                        <Tag kind="placeholder">Fictional DV Fixture</Tag>
+                        
                       </div>
                       <p className="mt-1 text-sm">
                         {record.payrollId} ·{" "}
@@ -1035,9 +1038,6 @@ export function AccountingDashboard({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">{batch.importId}</p>
-                      {batch.demoFixtureFlag && (
-                        <Tag kind="placeholder">Fictional Sample</Tag>
-                      )}
                     </div>
                     <p className="mt-1 break-words text-sm">
                       {batch.originalFilename}

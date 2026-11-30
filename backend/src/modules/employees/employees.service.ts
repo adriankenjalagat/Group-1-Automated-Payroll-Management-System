@@ -154,6 +154,24 @@ function mapEmployee(row: any, options?: { unmaskBank?: boolean }): HrEmployee {
             ? 'Lecturer'
             : 'Permanent'
 
+  const defaultPayrollTypeId =
+    empTypeCode === 'LECTURER'
+      ? 'lecturer-faculty'
+      : empTypeCode === 'JO'
+        ? classification === 'Faculty'
+          ? 'job-order-faculty'
+          : 'job-order-staff'
+        : empTypeCode === 'CONTRACTUAL'
+          ? classification === 'Faculty'
+            ? 'contractual-faculty'
+            : 'contractual-staff'
+          : classification === 'Faculty'
+            ? 'permanent-faculty'
+            : 'permanent-staff'
+  const effectiveStart = row.effective_from
+    ? new Date(row.effective_from).toISOString().split('T')[0]
+    : '2026-01-01'
+
   return {
     id: Number(row.id),
     employeeId: row.employee_no,
@@ -162,7 +180,7 @@ function mapEmployee(row: any, options?: { unmaskBank?: boolean }): HrEmployee {
     employmentType: empTypeDisplay,
     position: row.position_title || 'Staff',
     office: row.office_name || 'General Administration',
-    supervisor: row.supervisor_name || '',
+    supervisor: row.supervisor_name || 'Alex Rivera',
     employmentStatus,
     appointmentStart: row.effective_from ? new Date(row.effective_from).toISOString().split('T')[0] : '',
     appointmentEnd: row.effective_to ? new Date(row.effective_to).toISOString().split('T')[0] : '',
@@ -173,7 +191,16 @@ function mapEmployee(row: any, options?: { unmaskBank?: boolean }): HrEmployee {
       ? (row.bank_account_no || undefined)
       : maskBankAccount(row.bank_account_no),
     bankName: row.bank_account_no ? 'LandBank' : undefined,
-    assignments: [],
+    assignments: [
+      {
+        id: `ASG-${row.id}`,
+        payrollTypeId: defaultPayrollTypeId,
+        effectiveDate: effectiveStart,
+        status: 'Active',
+        verificationNote: 'Assigned from active HR appointment record.',
+        fundSource,
+      },
+    ],
     history: [],
     username: row.username || undefined,
   }

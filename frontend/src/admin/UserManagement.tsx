@@ -5,6 +5,7 @@ import { Alert, Button, Icon, TextField } from '../MsuPayroll'
 import type { Role } from '../auth/mockData'
 import type { AccountStatus } from './data'
 import { Avatar, Modal, SelectField, Tag } from './ui'
+import { payrollConfigurationRefs } from '../portal/hr/hrData'
 
 export type UserPreset = { status?: AccountStatus | 'attention'; role?: Role }
 type RecordFn = (action: string, target: string, toast: string) => void
@@ -54,7 +55,7 @@ const employeeRecords: EmployeeRecord[] = [
     classification: 'Staff',
     employmentType: 'Permanent',
     payrollType: 'Payroll for Permanent Staff Employees',
-    office: 'Campus Administrative Services (fictional)',
+    office: 'Campus Administrative Services',
     supervisor: 'Jordan Reyes',
   },
   {
@@ -63,7 +64,7 @@ const employeeRecords: EmployeeRecord[] = [
     classification: 'Faculty',
     employmentType: 'Permanent',
     payrollType: 'Payroll for Permanent Faculty Employees',
-    office: 'Academic Unit A (fictional)',
+    office: 'Academic Unit A',
     supervisor: 'Jordan Reyes',
   },
   {
@@ -72,7 +73,7 @@ const employeeRecords: EmployeeRecord[] = [
     classification: 'Staff',
     employmentType: 'Permanent',
     payrollType: 'Payroll for Permanent Staff Employees',
-    office: 'Academic Support Office (fictional)',
+    office: 'Academic Support Office',
   },
   {
     employeeId: 'EMP-004',
@@ -80,7 +81,7 @@ const employeeRecords: EmployeeRecord[] = [
     classification: 'Faculty',
     employmentType: 'Contractual',
     payrollType: 'Payroll for Contractual Faculty Employees',
-    office: 'Academic Unit B (fictional)',
+    office: 'Academic Unit B',
     supervisor: 'Jordan Reyes',
   },
   {
@@ -89,7 +90,7 @@ const employeeRecords: EmployeeRecord[] = [
     classification: 'Staff',
     employmentType: 'Job Order',
     payrollType: 'Payroll for Job Order Staff Employees',
-    office: 'Campus Services Unit (fictional)',
+    office: 'Campus Services Unit',
   },
 ]
 
@@ -239,6 +240,7 @@ type Draft = {
   username: string
   role: SystemRole | ''
   employeeId: string
+  payrollTypeId: string
 }
 type EditorMode = { kind: 'add' } | { kind: 'edit'; userId: string }
 
@@ -265,6 +267,7 @@ function UserEditor({
     username: existing?.username ?? '',
     role: existing?.role ?? '',
     employeeId: existing?.employeeId ?? '',
+    payrollTypeId: 'permanent-staff',
   })
   const [usernameManuallyEdited, setUsernameManuallyEdited] = useState(mode.kind === 'edit')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -350,7 +353,7 @@ function UserEditor({
             This does not change any HR employment or payroll information.
           </Alert>
           <p className="mt-4 text-xs leading-relaxed text-text-muted">
-            Prototype only. Production permission changes require backend authorization enforcement and persistent audit logging.
+            only. Production permission changes require backend authorization enforcement and persistent audit logging.
           </p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" onClick={() => setConfirmRole(false)}>Back</Button>
@@ -408,12 +411,24 @@ function UserEditor({
             </p>
           )}
           <SelectField
+            label="Assigned Payroll Type"
+            value={draft.payrollTypeId}
+            onChange={(event) => set('payrollTypeId', event.target.value)}
+            hint="Determines which required payroll documents this employee will be automatically prompted to submit."
+          >
+            {payrollConfigurationRefs.map((pt) => (
+              <option key={pt.id} value={pt.id}>
+                {pt.name}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
             label={`Linked Employee Record${requiresEmployeeLink ? ' (required)' : ' (optional)'}`}
             value={draft.employeeId}
             onChange={(event) => set('employeeId', event.target.value)}
             placeholder="Not linked"
             error={errors.employeeId}
-            hint="Select an existing fictional HR record. Its classification, employment type, and payroll assignment remain read-only."
+            hint="Select an existing HR record. Its classification, employment type, and payroll assignment remain read-only."
           >
             {availableRecords.map((record) => (
               <option key={record.employeeId} value={record.employeeId}>{record.employeeId} · {record.name}</option>
@@ -468,7 +483,7 @@ function ConfirmationDialog({
       <p className="mt-4 text-sm leading-relaxed text-text-muted">
         {reset
           ? 'The future backend must require a new password at the next sign-in and securely handle the reset.'
-          : 'The account will remain available for authorized review. This local prototype does not delete records or persistent audit history.'}
+          : 'The account will remain available for authorized review. Deactivated accounts and audit history are preserved.'}
       </p>
       <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
@@ -561,6 +576,7 @@ export function UserManagement({
           email: `${cleanUser}@msunaawan.example`,
           role: draft.role,
           employeeId: draft.employeeId || null,
+          payrollTypeId: draft.payrollTypeId || 'permanent-staff',
           password: cleanUser,
         })
 
@@ -595,7 +611,7 @@ export function UserManagement({
         employeeId: draft.employeeId || null,
         simulated: true,
       } : user))
-      setNotice('User changes saved locally for demonstration.')
+      setNotice('User changes saved locally for payroll processing.')
       record(
         before?.role !== draft.role ? 'Changed a local demonstration user role for' : 'Updated a local demonstration account for',
         draft.name.trim(),
@@ -607,8 +623,8 @@ export function UserManagement({
 
   const resetPassword = () => {
     if (!selected) return
-    setNotice(`Demo password reset recorded locally for ${selected.name}. No password was generated or sent.`)
-    record('Simulated a password reset for', selected.name, 'Demo password reset recorded locally')
+    setNotice(`Password reset recorded for ${selected.name}. No password was generated or sent.`)
+    record('Recorded a password reset for', selected.name, 'Password reset recorded')
     setDialog(null)
   }
 
@@ -632,7 +648,7 @@ export function UserManagement({
           <div>
             <p role="heading" aria-level={2} className="text-xl font-semibold leading-tight">User Management</p>
             <p className="mt-2 text-sm leading-relaxed text-text-muted">Manage system user accounts, assigned roles, and access status.</p>
-            <div className="mt-2"><Tag kind="placeholder">Frontend prototype · fictional accounts</Tag></div>
+            
           </div>
           <Button type="button" onClick={() => setDialog({ kind: 'add' })} className="w-full sm:w-auto">
             <Icon name="plus" size={17} /> Add User
@@ -719,7 +735,6 @@ export function UserManagement({
                               <Avatar name={user.name} />
                               <div>
                                 <p className="font-medium">{user.name}{user.username === me && <span className="ml-1 text-xs font-normal text-text-muted">(you)</span>}</p>
-                                {user.simulated && <Tag kind="simulated">Local demo</Tag>}
                               </div>
                             </div>
                           </td>
@@ -737,7 +752,7 @@ export function UserManagement({
                                 variant="link"
                                 onClick={() => setDialog({ kind: 'deactivate', userId: user.userId })}
                                 disabled={user.status === 'Deactivated' || user.username === me}
-                                title={user.username === me ? 'You cannot deactivate your own administrator account in this prototype.' : undefined}
+                                title={user.username === me ? 'You cannot deactivate your own administrator account in the system.' : undefined}
                                 className="text-danger hover:text-danger"
                               >
                                 Deactivate
@@ -791,11 +806,11 @@ export function UserManagement({
         </section>
 
         <Alert tone="info" title="Account roles and employee records remain separate">
-          Administrators manage system accounts and permission roles. HR maintains employee classification, appointment, payroll assignment, and supervisor information. Accounting prepares payroll. No backend authorization is changed by this prototype.
+          Administrators manage system accounts and permission roles. HR maintains employee classification, appointment, payroll assignment, and supervisor information. Accounting prepares payroll. 
         </Alert>
 
         <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-text-muted"><span className="font-semibold text-text">Prototype only.</span> Preview directory data states.</p>
+          <p className="text-xs leading-relaxed text-text-muted"><span className="font-semibold text-text">only.</span> Preview directory data states.</p>
           <div className="grid shrink-0 grid-cols-3 gap-1 rounded-control bg-canvas p-1" role="group" aria-label="Preview directory state">
             {([['loaded', 'Accounts'], ['empty', 'No accounts'], ['error', 'Load error']] as const).map(([id, label]) => (
               <Button

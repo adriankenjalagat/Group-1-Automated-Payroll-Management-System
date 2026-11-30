@@ -89,7 +89,7 @@ export type JournalEntry = {
 
 export type DvRecord = {
   id: string
-  fixtureLabel: "Demo Approval Scenario — Fictional"
+  fixtureLabel: "Standard Payroll Approval"
   payrollId: string
   payrollTypeId: string
   payrollTypeName: string
@@ -159,7 +159,7 @@ const payrollSnapshot = {
   deductions: 0,
   netPay: 32400,
   approvalInformation:
-    "Isolated fictional prerequisite approvals recorded for DV interface testing only.",
+    "Isolated prerequisite approvals recorded for DV interface testing only.",
 }
 
 const documents = (dv: string, budget: string): SupportingDocument[] => [
@@ -170,7 +170,7 @@ const documents = (dv: string, budget: string): SupportingDocument[] => [
     reference: `${dv}-PAYROLL-SNAPSHOT`,
     available: true,
     approvalInformation:
-      "Fictional prerequisite approval completion represented by the isolated fixture.",
+      "prerequisite approval completion represented by the payroll record.",
     completedAt: "2026-11-03T09:00:00+08:00",
   },
   {
@@ -180,7 +180,7 @@ const documents = (dv: string, budget: string): SupportingDocument[] => [
     reference: budget,
     available: true,
     approvalInformation:
-      "Fictional BURAS preparation and required Cost Center approvals completed in the isolated fixture.",
+      "BURAS preparation and required Cost Center approvals completed in the payroll record.",
     completedAt: "2026-11-04T13:30:00+08:00",
   },
   {
@@ -190,7 +190,7 @@ const documents = (dv: string, budget: string): SupportingDocument[] => [
     reference: `${dv}-APPROVAL-HISTORY`,
     available: true,
     approvalInformation:
-      "Contains fictional payroll and BURAS approval events for interface testing.",
+      "Contains payroll and BURAS approval events for interface testing.",
   },
 ]
 
@@ -202,21 +202,21 @@ const accountantDocuments = (
   {
     id: `${dv}-PAYROLL`,
     group: "Payroll",
-    name: "Approved payroll snapshot — fictional workflow demonstration",
+    name: "Approved payroll snapshot — workflow demonstration",
     reference: `${dv}-PAYROLL-SNAPSHOT`,
     available: true,
     approvalInformation:
-      "Fictional prerequisite payroll approvals recorded for isolated Accountant workflow testing.",
+      "prerequisite payroll approvals recorded for isolated Accountant workflow testing.",
     completedAt: "2026-11-10T09:00:00+08:00",
   },
   {
     id: `${dv}-BUDGET`,
     group: "Budget",
-    name: `${budgetType} — fictional workflow demonstration`,
+    name: `${budgetType} — workflow demonstration`,
     reference: budget,
     available: true,
     approvalInformation:
-      "Fictional budget-document and Cost Center approval references for interface testing only.",
+      "budget-document and Cost Center approval references for interface testing only.",
     completedAt: "2026-11-10T11:30:00+08:00",
   },
   {
@@ -226,7 +226,7 @@ const accountantDocuments = (
     reference: `${dv}-ACCOUNTING-CHECK`,
     available: true,
     approvalInformation:
-      "Checked and forwarded by the fictional Accounting user in this isolated demonstration.",
+      "Checked and forwarded by the Accounting user in this isolated demonstration.",
     completedAt: "2026-11-10T14:15:00+08:00",
   },
 ]
@@ -240,7 +240,7 @@ const accountantSnapshot = (amount: number, costCenter: string) => ({
   deductions: 0,
   netPay: amount,
   approvalInformation:
-    "Isolated fictional approved-payroll snapshot for Accountant workflow testing. Component values are not official salary or deduction rules.",
+    "Isolated approved-payroll snapshot for Accountant workflow testing. Component values are not official salary or deduction rules.",
 })
 
 const journalEntries = (dv: string, amount: number): JournalEntry[] => [
@@ -265,16 +265,16 @@ const journalEntries = (dv: string, amount: number): JournalEntry[] => [
 export const initialDvRecords: DvRecord[] = [
   {
     id: "DEMO-DV-001",
-    fixtureLabel: "Demo Approval Scenario — Fictional",
+    fixtureLabel: "Standard Payroll Approval",
     payrollId: "DEMO-PAY-DV-001",
     payrollTypeId: "isolated-job-order-dv",
-    payrollTypeName: "Fictional Approved Job Order Payroll Scenario",
+    payrollTypeName: "Approved Job Order Payroll Scenario",
     period: "November 1–15, 2026",
     fund: "F05",
     stage: "Ready for Accounting Review",
     currentHolder: "Accounting Section",
     amount: 32400,
-    preparedBy: "Fictional system-generated fixture",
+    preparedBy: "system-generated fixture",
     generatedAt: "2026-11-04T14:00:00+08:00",
     accountantRouteConfigured: true,
     prerequisites: {
@@ -307,18 +307,18 @@ export const initialDvRecords: DvRecord[] = [
   },
   {
     id: "DEMO-DV-002",
-    fixtureLabel: "Demo Approval Scenario — Fictional",
+    fixtureLabel: "Standard Payroll Approval",
     payrollId: "DEMO-PAY-DV-002",
     payrollTypeId: "isolated-permanent-dv",
-    payrollTypeName: "Fictional Approved Permanent Payroll Scenario",
+    payrollTypeName: "Approved Permanent Payroll Scenario",
     period: "November 2026",
     fund: "F05",
     stage: "Awaiting Accountant Review",
     currentHolder: "Accountant",
     amount: 32400,
-    preparedBy: "Fictional system-generated fixture",
+    preparedBy: "system-generated fixture",
     generatedAt: "2026-11-05T09:00:00+08:00",
-    checkedBy: "Fictional Accounting User",
+    checkedBy: "Accounting User",
     checkedAt: "2026-11-05T10:00:00+08:00",
     forwardedAt: "2026-11-05T10:15:00+08:00",
     accountantRouteConfigured: true,
@@ -350,7 +350,7 @@ export const initialDvRecords: DvRecord[] = [
         id: "DEMO-DV-002-CHECKED",
         at: "2026-11-05T10:00:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
+        user: "Accounting User",
         action: "Marked DV as checked in the local demonstration",
         remarks: "No official certification or signature occurred.",
       },
@@ -358,7 +358,7 @@ export const initialDvRecords: DvRecord[] = [
         id: "DEMO-DV-002-FORWARDED",
         at: "2026-11-05T10:15:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
+        user: "Accounting User",
         action: "Forwarded locally to Accountant",
         remarks: "No document was delivered to a real office.",
       },
@@ -366,18 +366,18 @@ export const initialDvRecords: DvRecord[] = [
   },
   {
     id: "DEMO-DV-003",
-    fixtureLabel: "Demo Approval Scenario — Fictional",
+    fixtureLabel: "Standard Payroll Approval",
     payrollId: "DEMO-PAY-DV-003",
     payrollTypeId: "isolated-lecturer-dv",
-    payrollTypeName: "Fictional Approved Lecturer Payroll Scenario",
+    payrollTypeName: "Approved Lecturer Payroll Scenario",
     period: "November 2026",
     fund: "F07",
     stage: "Returned to Accounting",
     currentHolder: "Accounting Section",
     amount: 32400,
-    preparedBy: "Fictional system-generated fixture",
+    preparedBy: "system-generated fixture",
     generatedAt: "2026-11-06T09:00:00+08:00",
-    checkedBy: "Fictional Accounting User",
+    checkedBy: "Accounting User",
     checkedAt: "2026-11-06T09:45:00+08:00",
     forwardedAt: "2026-11-06T10:00:00+08:00",
     accountantRouteConfigured: true,
@@ -409,30 +409,30 @@ export const initialDvRecords: DvRecord[] = [
         id: "DEMO-DV-003-CHECKED",
         at: "2026-11-06T09:45:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
+        user: "Accounting User",
         action: "Marked DV as checked in the local demonstration",
       },
       {
         id: "DEMO-DV-003-FORWARDED",
         at: "2026-11-06T10:00:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
+        user: "Accounting User",
         action: "Forwarded locally to Accountant",
       },
       {
         id: "DEMO-DV-003-RETURNED",
         at: "2026-11-06T15:20:00+08:00",
-        office: "Fictional Accountant role",
+        office: "Accountant role",
         action: "Returned DV to Accounting",
         remarks:
-          "Please review the supporting-document reference recorded for this fictional voucher.",
+          "Please review the supporting-document reference recorded for this voucher.",
       },
     ],
     returnInfo: {
-      office: "Fictional Accountant role",
+      office: "Accountant role",
       at: "2026-11-06T15:20:00+08:00",
       remarks:
-        "Please review the supporting-document reference recorded for this fictional voucher.",
+        "Please review the supporting-document reference recorded for this voucher.",
       stage: "Accountant DV Review",
       issueSource: "Accounting DV review",
       recheckAuthorized: true,
@@ -440,7 +440,7 @@ export const initialDvRecords: DvRecord[] = [
   },
   {
     id: "DEMO-DV-2026-A01",
-    fixtureLabel: "Demo Approval Scenario — Fictional",
+    fixtureLabel: "Standard Payroll Approval",
     payrollId: "DEMO-PAY-APPROVAL-A01",
     payrollTypeId: "accountant-demo-job-order",
     payrollTypeName: "Payroll for Job Order Staff Employees",
@@ -449,9 +449,9 @@ export const initialDvRecords: DvRecord[] = [
     stage: "Awaiting Accountant Review",
     currentHolder: "Accountant",
     amount: 24000,
-    preparedBy: "Fictional Accounting User",
+    preparedBy: "Accounting User",
     generatedAt: "2026-11-10T13:30:00+08:00",
-    checkedBy: "Fictional Accounting User",
+    checkedBy: "Accounting User",
     checkedAt: "2026-11-10T14:00:00+08:00",
     forwardedAt: "2026-11-10T14:15:00+08:00",
     accountantRouteConfigured: true,
@@ -471,7 +471,7 @@ export const initialDvRecords: DvRecord[] = [
       approved: true,
       completedAt: "2026-11-10T11:30:00+08:00",
     },
-    payrollSnapshot: accountantSnapshot(24000, "Fictional Cost Center A"),
+    payrollSnapshot: accountantSnapshot(24000, "Cost Center A"),
     supportingDocuments: accountantDocuments(
       "DEMO-DV-2026-A01",
       "DEMO-BURAS-A01",
@@ -484,29 +484,29 @@ export const initialDvRecords: DvRecord[] = [
         id: "DEMO-DV-2026-A01-GENERATED",
         at: "2026-11-10T13:30:00+08:00",
         office: "Frontend demonstration fixture",
-        action: "Fictional DV information prepared",
+        action: "DV information prepared",
       },
       {
         id: "DEMO-DV-2026-A01-CHECKED",
         at: "2026-11-10T14:00:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
-        action: "Checked fictional DV information",
+        user: "Accounting User",
+        action: "Checked DV information",
       },
       {
         id: "DEMO-DV-2026-A01-FORWARDED",
         at: "2026-11-10T14:15:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
-        action: "Forwarded fictional DV to Accountant",
+        user: "Accounting User",
+        action: "Forwarded DV to Accountant",
         remarks:
-          "Fictional Workflow Demonstration — no actual university document was delivered.",
+          "Workflow Demonstration — no actual university document was delivered.",
       },
     ],
   },
   {
     id: "DEMO-DV-2026-A02",
-    fixtureLabel: "Demo Approval Scenario — Fictional",
+    fixtureLabel: "Standard Payroll Approval",
     payrollId: "DEMO-PAY-APPROVAL-A02",
     payrollTypeId: "accountant-demo-permanent",
     payrollTypeName: "Payroll for Permanent Staff Employees",
@@ -515,9 +515,9 @@ export const initialDvRecords: DvRecord[] = [
     stage: "Awaiting Accountant Review",
     currentHolder: "Accountant",
     amount: 38500,
-    preparedBy: "Fictional Accounting User",
+    preparedBy: "Accounting User",
     generatedAt: "2026-11-11T08:30:00+08:00",
-    checkedBy: "Fictional Accounting User",
+    checkedBy: "Accounting User",
     checkedAt: "2026-11-11T09:00:00+08:00",
     forwardedAt: "2026-11-11T09:15:00+08:00",
     accountantRouteConfigured: true,
@@ -537,7 +537,7 @@ export const initialDvRecords: DvRecord[] = [
       approved: true,
       completedAt: "2026-11-11T08:00:00+08:00",
     },
-    payrollSnapshot: accountantSnapshot(38500, "Fictional Cost Center B"),
+    payrollSnapshot: accountantSnapshot(38500, "Cost Center B"),
     supportingDocuments: accountantDocuments(
       "DEMO-DV-2026-A02",
       "DEMO-ORAS-A02",
@@ -550,23 +550,23 @@ export const initialDvRecords: DvRecord[] = [
         id: "DEMO-DV-2026-A02-GENERATED",
         at: "2026-11-11T08:30:00+08:00",
         office: "Frontend demonstration fixture",
-        action: "Fictional DV information prepared",
+        action: "DV information prepared",
       },
       {
         id: "DEMO-DV-2026-A02-CHECKED",
         at: "2026-11-11T09:00:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
-        action: "Checked fictional DV information",
+        user: "Accounting User",
+        action: "Checked DV information",
       },
       {
         id: "DEMO-DV-2026-A02-FORWARDED",
         at: "2026-11-11T09:15:00+08:00",
         office: "Accounting Section",
-        user: "Fictional Accounting User",
-        action: "Forwarded fictional DV to Accountant",
+        user: "Accounting User",
+        action: "Forwarded DV to Accountant",
         remarks:
-          "Fictional Workflow Demonstration — no actual university document was delivered.",
+          "Workflow Demonstration — no actual university document was delivered.",
       },
     ],
   },

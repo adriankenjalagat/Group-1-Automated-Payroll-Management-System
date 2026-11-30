@@ -78,7 +78,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
       {/* Bottom Footer: Left footnote */}
       <footer className="w-full pt-4">
         <p className="text-xs text-white/45">
-          Mindanao State University at Naawan · Prototype with fictional data
+          Mindanao State University at Naawan · Automated Payroll Management System
         </p>
       </footer>
     </div>

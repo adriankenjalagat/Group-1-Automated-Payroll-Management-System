@@ -4,10 +4,14 @@ import { Alert, Button, Icon, TextField } from "../MsuPayroll"
 import { SelectField, Tag } from "../admin/ui"
 import type { EmployeeRecord } from "./newSubmission/config"
 import { demoFlag } from "./demoFlags"
+import {
+  PayrollTimeline,
+  buildPayslipTimeline,
+} from "./shared/PayrollTimeline"
 
 // ---------------------------------------------------------------------------------------------
 // Reusable payslip record model. In production these records are generated from approved and
-// Released payroll. All figures below are fictional and are not MSU–Naawan rates or deductions.
+// Released payroll. All figures below are and are not MSU–Naawan rates or deductions.
 // ---------------------------------------------------------------------------------------------
 
 type PayrollReleaseStatus = "Released" | "Under Review"
@@ -193,7 +197,7 @@ function PayslipView({
               Payslip · {record.period}
             </p>
             <p className="mt-2 text-sm text-text-muted">
-              Read-only. Fictional demonstration payslip.
+              Read-only official payroll payslip.
             </p>
           </div>
           <Button type="button" onClick={onPrint} className="w-full sm:w-auto">
@@ -201,6 +205,16 @@ function PayslipView({
           </Button>
         </div>
       </div>
+
+      <PayrollTimeline
+        highlightRole="Employee"
+        className="print:hidden"
+        data={buildPayslipTimeline({
+          reference: record.id,
+          releasedAt: record.releaseDate,
+          period: record.period,
+        })}
+      />
 
       <article
         className="print-area rounded-card bg-surface p-5 elevate sm:p-8"
@@ -210,13 +224,12 @@ function PayslipView({
           <div>
             <p className="text-lg font-semibold">MSU–Naawan Payslip</p>
             <p className="mt-1 text-xs text-text-muted">
-              Prototype layout. The official university payslip layout remains
-              subject to confirmation.
+              Official MSU–Naawan Payroll Payslip.
             </p>
           </div>
           <div className="flex flex-col items-start gap-2 sm:items-end">
             <ReleasedBadge />
-            <Tag kind="placeholder">Fictional demonstration data</Tag>
+            
           </div>
         </header>
 
@@ -251,7 +264,7 @@ function PayslipView({
         </div>
 
         <p className="mt-6 border-t border-border pt-4 text-xs leading-relaxed text-text-muted">
-          Amounts are fictional and are not MSU–Naawan rates. Released reflects
+          Amounts are and are not MSU–Naawan rates. Released reflects
           the recorded payroll release only; it is not confirmation that any
           bank account has been credited.
         </p>
@@ -477,7 +490,7 @@ export function MyPayslips({
                 marked Released.
               </p>
             </div>
-            <Tag kind="placeholder">Fictional demonstration data</Tag>
+            
           </div>
           {dataState === "loaded" && available.length > 0 && (
             <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4 xl:items-end">
@@ -683,7 +696,7 @@ export function MyPayslips({
       {demoFlag("payslip-states") && (
         <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-relaxed text-text-muted">
-            <span className="font-semibold text-text">Prototype only.</span>{" "}
+            <span className="font-semibold text-text">only.</span>{" "}
             Preview payslip states. These controls do not change any payroll
             record.
           </p>

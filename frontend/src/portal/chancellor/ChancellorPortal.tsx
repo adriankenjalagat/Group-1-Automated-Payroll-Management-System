@@ -4,6 +4,12 @@ import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag, usePopover } from "../../admin/ui"
 import type { MockUser } from "../../auth/mockData"
 import { approvalsApi } from "../../api/approvals"
+import {
+  PayrollTimeline,
+  buildDvTimeline,
+  buildRoleOverviewTimeline,
+} from "../shared/PayrollTimeline"
+import { OfficialDisbursementVoucherForm } from "../shared/msuTemplates"
 import type {
   DownstreamDocumentBundle,
   DvEmployeeSummary,
@@ -57,12 +63,7 @@ function PageHeader({
 }
 
 function DemoNotice() {
-  return (
-    <Alert tone="info" title="Fictional Demonstration Data">
-      Vouchers, payrolls, approvals, employees, amounts, and downstream document
-      references shown here are isolated prototype fixtures.
-    </Alert>
-  )
+  return null
 }
 
 function DataPoint({
@@ -140,7 +141,7 @@ function DocumentPreview({
 }) {
   return (
     <Modal title="Supporting Document Details" onClose={onClose}>
-      <Tag kind="placeholder">Fictional demonstration document reference</Tag>
+      
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
         <DataPoint label="Document Title" value={document.name} />
         <DataPoint
@@ -156,7 +157,7 @@ function DocumentPreview({
         />
       </dl>
       <Alert tone="warning" title="Original file preview unavailable">
-        Fictional demonstration document reference. An original file preview is
+        Payroll document reference. An original file preview is
         not available.
       </Alert>
       <div className="mt-5 flex justify-end">
@@ -239,6 +240,7 @@ function ReviewWorkspace({
   const [document, setDocument] = useState<SupportingDocument | null>(null)
   const [payrollOpen, setPayrollOpen] = useState(false)
   const [approveOpen, setApproveOpen] = useState(false)
+  const [officialDvOpen, setOfficialDvOpen] = useState(false)
   const [approvalRemarks, setApprovalRemarks] = useState("")
   const [returnOpen, setReturnOpen] = useState(false)
   const [returnStep, setReturnStep] = useState<"edit" | "confirm">("edit")
@@ -572,6 +574,13 @@ function ReviewWorkspace({
           <div className="mt-5 flex flex-wrap gap-3">
             <Button
               type="button"
+              variant="secondary"
+              onClick={() => setOfficialDvOpen(true)}
+            >
+              Official DV Form (Appendix 32)
+            </Button>
+            <Button
+              type="button"
               disabled={!canApprove}
               onClick={() => setApproveOpen(true)}
             >
@@ -603,6 +612,37 @@ function ReviewWorkspace({
           rows={record.employeePayrollRows ?? []}
           onClose={() => setPayrollOpen(false)}
         />
+      )}
+      {officialDvOpen && (
+        <Modal
+          title={`Disbursement Voucher — ${record.id}`}
+          onClose={() => setOfficialDvOpen(false)}
+          wide
+        >
+          <OfficialDisbursementVoucherForm
+            dvNo={record.id}
+            date={record.generatedAt}
+            fund={record.fund}
+            payee={`${record.payrollTypeName} (${record.payrollSnapshot.includedEmployeeCount} employee${record.payrollSnapshot.includedEmployeeCount === 1 ? "" : "s"})`}
+            orsBursNo={record.budgetDocument.reference}
+            particulars={`Payment of ${record.payrollTypeName} for ${record.period}`}
+            responsibilityCenter={
+              record.payrollSnapshot.costCenters.join(", ") || "MSU–Naawan"
+            }
+            amount={record.amount ?? record.payrollSnapshot.netPay}
+            journalEntries={record.journalEntries}
+            adaNo={record.downstreamBundle?.adaAdcaReference}
+          />
+          <div className="mt-5 flex justify-end print:hidden">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setOfficialDvOpen(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </Modal>
       )}
       {approveOpen && (
         <Modal
@@ -785,7 +825,7 @@ function ReviewWorkspace({
             {success.action === "Returned"
               ? "The Disbursement Voucher has been returned to Accounting Section with your remarks."
               : success.bundle?.state === "Ready for Cashier"
-                ? "The Disbursement Voucher has been approved in this demonstration. The corresponding validated disbursement-document records are available to Cashier for the next processing stage."
+                ? "The Disbursement Voucher has been approved in the system. The corresponding validated disbursement-document records are available to Cashier for the next processing stage."
                 : "The Chancellor approval was recorded, but the downstream document handoff is not complete. Review the recorded issue before Cashier processing."}
           </Alert>
           {success.bundle?.issue && (
@@ -883,6 +923,19 @@ export function ChancellorDvReview({
         eligible for Chancellor review.
       </Alert>
       <DemoNotice />
+      {selected && (
+        <PayrollTimeline
+          highlightRole="Office of the Chancellor"
+          data={buildDvTimeline({
+            reference: selected.id,
+            stage: selected.stage,
+            releaseStatus: selected.releaseStatus,
+            preparedAt: selected.generatedAt,
+            forwardedAt: selected.forwardedAt,
+            returnRemarks: selected.returnInfo?.remarks,
+          })}
+        />
+      )}
       {!selected ? (
         <section className="overflow-hidden rounded-card bg-surface elevate">
           <div className="border-b border-border p-5">
@@ -1545,8 +1598,12 @@ export function ChancellorDashboard({
       <DemoNotice />
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-lg font-semibold">Welcome back, {user.name}</p>
-        <Tag kind="placeholder">Demo Data</Tag>
+        
       </div>
+      <PayrollTimeline
+        highlightRole="Office of the Chancellor"
+        data={buildRoleOverviewTimeline("Office of the Chancellor")}
+      />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           title="Pending DV Reviews"

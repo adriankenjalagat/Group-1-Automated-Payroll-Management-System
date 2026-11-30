@@ -4,6 +4,7 @@ import { Alert, Button, Icon } from '../MsuPayroll'
 import { SelectField, Tag } from '../admin/ui'
 import { StatusBadge, type Submission } from './MySubmissions'
 import { demoFlag } from './demoFlags'
+import { PayrollTimeline, buildSubmissionTimeline } from './shared/PayrollTimeline'
 
 type SubmissionStatusName = Submission['status']
 export const STAGES = ['Submitted', 'Validated', 'Verified', 'Transmitted'] as const
@@ -36,7 +37,7 @@ type SubmissionDetail = {
   incompleteRemarks?: string
 }
 
-// Fictional demonstration details keyed by the same submission IDs used in My Submissions.
+// Payroll details keyed by the same submission IDs used in My Submissions.
 // Only recorded events are listed; nothing here is a real review activity.
 const detailsById: Record<string, SubmissionDetail> = {
   'DEMO-SUB-0005': {
@@ -275,7 +276,6 @@ export function SubmissionStatus({
           <section className="rounded-card bg-surface p-5 elevate sm:p-6" aria-labelledby="overview-title">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p id="overview-title" role="heading" aria-level={2} className="text-lg font-semibold">Submission Overview</p>
-              {(submission.prototype || previewStatus) && <Tag kind="simulated">{previewStatus ? 'Status preview' : 'Prototype submission'}</Tag>}
             </div>
             <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2 lg:grid-cols-5">
               <Overview label="Submission ID" value={submission.id} />
@@ -319,16 +319,16 @@ export function SubmissionStatus({
             </Alert>
           )}
 
-          <section className="rounded-card bg-surface p-5 elevate sm:p-6" aria-labelledby="progress-title">
-            <p id="progress-title" role="heading" aria-level={2} className="text-lg font-semibold">Verification Progress</p>
-            <p className="mt-1 text-sm text-text-muted">
-              {exception ? 'Incomplete, Late, and Returned are shown as notices above rather than as normal stages.' : 'Normal document-processing stages for this submission.'}
-            </p>
-            <div className="mt-6"><ProgressTracker status={status} events={detail.events} /></div>
-            <p className="mt-5 border-t border-border pt-4 text-xs leading-relaxed text-text-muted">
-              Submission status tracks document review and transmission only. It does not mean payroll was approved, paid, or released. Released payslips appear in My Payslips.
-            </p>
-          </section>
+          <PayrollTimeline
+            variant="detailed"
+            highlightRole="Employee"
+            data={buildSubmissionTimeline({
+              reference: submission.id,
+              status,
+              submittedAt: submission.submittedOn,
+              returnRemarks: submission.returnInfo?.remarks ?? detail.returned?.remarks,
+            })}
+          />
 
           <section className="overflow-hidden rounded-card bg-surface elevate" aria-labelledby="updates-title">
             <div className="border-b border-border p-5 sm:p-6">
@@ -360,16 +360,12 @@ export function SubmissionStatus({
               <ul className="mt-4 grid gap-2">
                 {documents.map((name) => <li key={name} className="flex items-center gap-2 rounded-control bg-canvas px-3 py-2.5 text-sm"><Icon name="clipboard" size={16} className="shrink-0 text-text-muted" />{name}</li>)}
               </ul>
-            ) : <p className="mt-3 text-sm text-text-muted">No document names are recorded for this prototype submission.</p>}
+            ) : <p className="mt-3 text-sm text-text-muted">No document names are recorded for this record submission.</p>}
             <p className="mt-3 text-xs text-text-muted">Documents cannot be edited here. Corrections use the existing submission workflow.</p>
           </section>
 
-          <Alert tone="info" title="Cross-portal updates are not live in this prototype">
-            Status information here uses fictional demonstration records. It is prepared for future authorized updates from Immediate Supervisor, HR Document Verification, and HR Transmittals.
-          </Alert>
-
           {preview && <div className="grid gap-4 rounded-control border border-dashed border-border-strong p-4 sm:grid-cols-2">
-            <p className="text-xs leading-relaxed text-text-muted sm:col-span-2"><span className="font-semibold text-text">Prototype only.</span> Preview how this page renders other recorded conditions. These controls do not change the submission.</p>
+            <p className="text-xs leading-relaxed text-text-muted sm:col-span-2"><span className="font-semibold text-text">only.</span> Preview how this page renders other recorded conditions. These controls do not change the submission.</p>
             <SelectField label="Preview status" value={previewStatus} onChange={(event) => setPreviewStatus(event.target.value)} placeholder="Recorded status">
               {['Submitted', 'Incomplete', 'Late', 'Returned', 'Validated', 'Verified', 'Transmitted'].map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectField>

@@ -21,8 +21,8 @@ export type EmployeeNotification = {
   actionLabel: 'View Details' | 'View Payslip'
 }
 
-// Fictional demonstration notifications for the demo employee, consistent with the records in My Submissions
-// and My Payslips. Nothing here is sent by a real system.
+// Payroll notifications for the demo employee, consistent with the records in My Submissions
+// and My Payslips. 
 export const initialEmployeeNotifications: EmployeeNotification[] = []
 
 
@@ -98,7 +98,7 @@ export function HeaderNotificationBell({
               <p className="text-sm font-semibold leading-snug">Notifications</p>
               <p className="mt-0.5 text-xs text-text-muted">{unreadCount} unread</p>
             </div>
-            <span className="rounded-full border border-dashed border-border-strong px-2 py-0.5 text-xs font-medium text-text-muted">Simulated</span>
+
           </div>
 
           {recent.length ? (
@@ -217,7 +217,7 @@ export function EmployeeNotifications({
         <div className="flex flex-col gap-4 border-b border-border p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
           <div>
             <p id="notification-list-title" role="heading" aria-level={2} className="text-lg font-semibold leading-snug">Notification List</p>
-            <p className="mt-1 text-sm leading-relaxed text-text-muted">Fictional demonstration updates, newest first.</p>
+            <p className="mt-1 text-sm leading-relaxed text-text-muted">Payroll updates, newest first.</p>
           </div>
           <div role="tablist" aria-label="Filter notifications" className="grid grid-cols-3 gap-1 rounded-control bg-canvas p-1">
             {tabs.map((tab) => (
@@ -295,7 +295,7 @@ export function EmployeeNotifications({
       </section>
 
       <p className="text-xs leading-relaxed text-text-muted">
-        Simulated prototype notifications only. No email, SMS, or live backend service is connected.
+        Payroll workflow and payslip updates appear here automatically.
       </p>
     </div>
   )

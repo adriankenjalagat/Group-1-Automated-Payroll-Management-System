@@ -31,9 +31,9 @@ const accountantApproval = (
   routingInstanceId: `${dvId}-ROUTE-R1`,
   action: "Approved",
   responsibleRole: "Accountant",
-  recordedUser: "Fictional Accountant User",
+  recordedUser: "Staff Accountant",
   recordedAt: at,
-  remarks: "Fictional prior Accountant approval for Chancellor portal testing.",
+  remarks: "prior Accountant approval for Chancellor portal testing.",
   priorWorkflowStage: "Awaiting Accountant Review",
   nextWorkflowStage: "Awaiting Chancellor Review",
   nextHoldingOffice: "Office of the Chancellor",
@@ -70,7 +70,7 @@ const support = (
     reference: dvId,
     available: true,
     approvalInformation:
-      "Fictional DV metadata only. An original university form preview is unavailable.",
+      "DV metadata only. An original university form preview is unavailable.",
   },
   {
     id: `${dvId}-PAYROLL`,
@@ -79,7 +79,7 @@ const support = (
     reference: `${payrollId}-APPROVED-SNAPSHOT`,
     available: true,
     approvalInformation:
-      "Fictional approved payroll snapshot for prototype review.",
+      "approved payroll snapshot for review.",
   },
   {
     id: `${dvId}-BUDGET`,
@@ -88,7 +88,7 @@ const support = (
     reference: budgetReference,
     available: true,
     approvalInformation:
-      "Fictional budget-document approval reference for prototype review.",
+      "budget-document approval reference for review.",
   },
   {
     id: `${dvId}-ACCOUNTANT`,
@@ -97,7 +97,7 @@ const support = (
     reference: `${dvId}-ACCOUNTANT-APPROVED`,
     available: true,
     approvalInformation:
-      "Fictional Accountant approval event for the current DV revision.",
+      "Accountant approval event for the current DV revision.",
     completedAt: accountantAt,
   },
 ]
@@ -115,36 +115,36 @@ const events = (
     at: preparedAt,
     office: "Required Cost Center roles",
     action: "Recorded required payroll and budget-document approvals",
-    remarks: `Fictional prior approval chain for ${payrollId} and ${budgetReference}.`,
+    remarks: `prior approval chain for ${payrollId} and ${budgetReference}.`,
   },
   {
     id: `${dvId}-ACCOUNTING-CHECK`,
     at: checkedAt,
     office: "Accounting Section",
-    user: "Fictional Accounting User",
+    user: "Accounting User",
     action: "Checked and forwarded DV information",
   },
   {
     id: `${dvId}-ACCOUNTANT-EVENT`,
     at: accountantAt,
     office: "Accountant",
-    user: "Fictional Accountant User",
+    user: "Staff Accountant",
     action: "Approved DV for Chancellor review",
-    remarks: "Fictional approval event for the active DV revision.",
+    remarks: "approval event for the active DV revision.",
   },
 ]
 
 const journal = (dvId: string, amount: number) => [
   {
     id: `${dvId}-DEBIT`,
-    description: "Fictional configured debit total",
+    description: "configured debit total",
     debit: amount,
     credit: 0,
     sourceReference: `${dvId}-DEMO-JOURNAL`,
   },
   {
     id: `${dvId}-CREDIT`,
-    description: "Fictional configured credit total",
+    description: "configured credit total",
     debit: 0,
     credit: amount,
     sourceReference: `${dvId}-DEMO-JOURNAL`,
@@ -185,7 +185,7 @@ const pending = ({
   const net = gross - deductions
   return {
     id,
-    fixtureLabel: "Demo Approval Scenario — Fictional",
+    fixtureLabel: "Standard Payroll Approval",
     payrollId,
     payrollTypeId: `chancellor-${payrollType.toLowerCase().replace(/\s+/g, "-")}`,
     payrollTypeName: payrollType,
@@ -194,9 +194,9 @@ const pending = ({
     stage: "Awaiting Chancellor Review",
     currentHolder: "Office of the Chancellor",
     amount: net,
-    preparedBy: "Fictional Accounting User",
+    preparedBy: "Accounting User",
     generatedAt: preparedAt,
-    checkedBy: "Fictional Accounting User",
+    checkedBy: "Accounting User",
     checkedAt,
     forwardedAt: accountantAt,
     accountantRouteConfigured: true,
@@ -221,14 +221,14 @@ const pending = ({
     },
     payrollSnapshot: {
       includedEmployeeCount: employees.length,
-      costCenters: ["Fictional approved Cost Center route"],
+      costCenters: ["approved Cost Center route"],
       basicPay: 0,
       otherEarnings: 0,
       grossPay: gross,
       deductions,
       netPay: net,
       approvalInformation:
-        "Fictional required payroll and budget approvals are recorded for this isolated scenario.",
+        "required payroll and budget approvals are recorded for this isolated scenario.",
     },
     employeePayrollRows: employees,
     supportingDocuments: support(
@@ -327,21 +327,21 @@ export const initialChancellorDvRecords: DvRecord[] = [
     employees: [
       employee(
         "DEMO-CH-EMP-905",
-        "Fictional Permanent Employee A",
+        "Permanent Employee A",
         "F01",
         30000,
         4000,
       ),
       employee(
         "DEMO-CH-EMP-906",
-        "Fictional Permanent Employee B",
+        "Permanent Employee B",
         "F01",
         28500,
         3000,
       ),
       employee(
         "DEMO-CH-EMP-907",
-        "Fictional Permanent Employee C",
+        "Permanent Employee C",
         "F01",
         26000,
         2500,
@@ -363,10 +363,10 @@ export const initialChancellorDvRecords: DvRecord[] = [
     gross: 18600,
     deductions: 600,
     employees: [
-      employee("DEMO-CH-EMP-908", "Fictional Lecturer A", "F07", 10000, 300),
+      employee("DEMO-CH-EMP-908", "Lecturer A", "F07", 10000, 300),
       employee(
         "DEMO-CH-EMP-909",
-        "Fictional Lecturer B",
+        "Lecturer B",
         "F07",
         8600,
         300,
@@ -392,7 +392,7 @@ export const initialChancellorDvRecords: DvRecord[] = [
       employees: [
         employee(
           "DEMO-CH-EMP-910",
-          "Fictional Job Order Employee",
+          "Job Order Employee",
           "F05",
           24000,
           500,
@@ -411,7 +411,7 @@ export const initialChancellorDvRecords: DvRecord[] = [
         "DEMO-CH-PAY-904",
         "Approved",
         "2026-10-30T15:00:00+08:00",
-        "Fictional Chancellor approval for prototype testing.",
+        "Chancellor approval for testing.",
       ),
     ],
     downstreamBundle: readyBundle,
@@ -454,7 +454,7 @@ export const initialChancellorDvRecords: DvRecord[] = [
       employees: [
         employee(
           "DEMO-CH-EMP-911",
-          "Fictional Permanent Employee",
+          "Permanent Employee",
           "F01",
           62000,
           7000,

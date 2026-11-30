@@ -4,6 +4,7 @@ import { Alert, Button, Icon, TextField, type IconName } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
 import { demoFlag } from "../demoFlags"
 import { Pagination, usePaged } from "./ui"
+import { PayrollTimeline, buildSubmissionTimeline } from "../shared/PayrollTimeline"
 import {
   activeRequirements,
   circumstanceLabels,
@@ -93,7 +94,7 @@ export type SupervisorDecisionEvent = {
 type HrDecision = {
   outcome: "Verified" | "Returned"
   reviewedAt: string
-  /** Fictional HR user who recorded the local decision, when known. */
+  /** HR user who recorded the local decision, when known. */
   reviewedBy?: string
   remarks?: string
   affectedRequirement?: string
@@ -229,7 +230,7 @@ function DocumentPreview({
 }) {
   return (
     <Modal title="Document Preview" onClose={onClose}>
-      <Tag kind="placeholder">Safe fictional metadata</Tag>
+      
       <dl className="mt-5 grid gap-4">
         <DataPoint label="Document" value={requirement.name} />
         <DataPoint label="Filename" value={attachment.filename} />
@@ -237,13 +238,13 @@ function DocumentPreview({
       </dl>
       <div className="mt-5">
         {attachment.previewAvailable ? (
-          <Alert tone="info" title="Prototype metadata preview">
-            The fictional attachment is marked available. Official document
-            contents are not generated or displayed in this prototype.
+          <Alert tone="info" title="metadata preview">
+            The attachment is marked available. Official document
+            contents are not generated or displayed in the system.
           </Alert>
         ) : (
           <Alert tone="warning" title="Preview unavailable">
-            The attachment metadata is available, but this fictional file does
+            The attachment metadata is available, but this file does
             not have a supported preview.
           </Alert>
         )}
@@ -354,7 +355,7 @@ function ReturnDialog({
         </div>
       </div>
       <div className="mt-4">
-        <Alert tone="info" title="Prototype return only">
+        <Alert tone="info" title="return only">
           This stores a local demonstration remark and changes the local status
           only. It does not send a notification.
         </Alert>
@@ -401,7 +402,7 @@ function VerifyDialog({
         requirements.
       </p>
       <p className="mt-2 text-xs leading-relaxed text-text-muted">
-        Prototype only: this changes the local status from Validated to Verified
+        only: this changes the local status from Validated to Verified
         and keeps the supervisor validation. It does not transmit the submission
         to Accounting.
       </p>
@@ -532,6 +533,23 @@ function ReviewWorkspace({
             <StatusBadge status={submission.status} />
           </div>
         </div>
+
+        <PayrollTimeline
+          highlightRole="HR Office"
+          data={buildSubmissionTimeline({
+            reference: submission.id,
+            status: submission.status,
+            submittedAt: submission.submittedAt,
+            submittedBy: employee.name,
+            supervisorDecisionAt: submission.supervisorValidation.validatedAt,
+            supervisorName: submission.supervisorValidation.supervisor,
+            supervisorRemarks: submission.supervisorValidation.remarks,
+            hrDecisionAt: submission.hrDecision?.reviewedAt,
+            hrReviewer: submission.hrDecision?.reviewedBy,
+            hrRemarks: submission.hrDecision?.remarks,
+            returnRemarks: submission.hrDecision?.remarks,
+          })}
+        />
 
         <section className="rounded-card bg-surface p-5 elevate sm:p-6">
           <p role="heading" aria-level={2} className="text-lg font-semibold">
@@ -992,7 +1010,7 @@ export function DocumentVerification({
   initialTab = "verify",
   reviewer,
   onNavigate,
-  /** Fictional HR user recorded on local review decisions. */
+  /** HR user recorded on local review decisions. */
 }: {
   employees: HrEmployee[]
   submissions: VerificationSubmission[]
@@ -1116,8 +1134,8 @@ export function DocumentVerification({
     )
     setNotice(
       outcome === "Verified"
-        ? "Submission marked Verified in the prototype. It was not transmitted to Accounting."
-        : "Submission returned in the prototype with remarks. No notification was sent.",
+        ? "Submission marked Verified and ready for HR Transmittal."
+        : "Submission returned in the with remarks. No notification was sent.",
     )
     setSelectedId(null)
     setTab("reviewed")
@@ -1157,9 +1175,7 @@ export function DocumentVerification({
           Supervisors.
         </p>
         <div className="mt-2">
-          <Tag kind="placeholder">
-            Prototype · fictional submissions and files
-          </Tag>
+          
         </div>
       </div>
 
@@ -1508,7 +1524,7 @@ export function DocumentVerification({
       {demoFlag("states") && (
         <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-text-muted">
-            <span className="font-semibold text-text">Prototype only.</span>{" "}
+            <span className="font-semibold text-text">only.</span>{" "}
             Preview submission loading states.
           </p>
           <div

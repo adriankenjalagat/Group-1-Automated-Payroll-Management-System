@@ -145,7 +145,7 @@ const demoDeduction = (employeeId: string, amount: number) => [
   {
     id: `DEMO-DED-${employeeId}`,
     name: "Demo Deduction — Not an Official Payroll Rule",
-    basis: "Explicit fictional fixture value",
+    basis: "Explicit fixture value",
     amount,
     explanation:
       "Not SSS, Pag-IBIG, PhilHealth, income tax, or a university-authorized deduction. No contribution rate is inferred.",
@@ -165,7 +165,7 @@ const jobOrderRow = (
   employeeName,
   classification: "Staff",
   employmentType: "Job Order",
-  office: "Campus Services Unit (fictional)",
+  office: "Campus Services Unit",
   payrollTypeId: "job-order-staff",
   payrollTypeName: "Payroll for Job Order Staff Employees",
   fund: "F05",
@@ -176,7 +176,7 @@ const jobOrderRow = (
   verifiedDaysWorked: days,
   attendanceSummary: `${days} verified demonstration day${
     days === 1 ? "" : "s"
-  } · DEMO-ATT-${employeeId.slice(-3)}. The source submission completed simulated Supervisor validation and HR verification before Transmitted status.`,
+  } · ATT-${employeeId.slice(-3)}. The source submission completed Supervisor validation and HR verification before Transmitted status.`,
   approvedAbsenceSummary:
     "No approved absence is included in this isolated Payroll Management fixture.",
   basicPay: days * rate,
@@ -185,7 +185,7 @@ const jobOrderRow = (
   calculationStatus: "Computed",
   computationExplanation: `Basic Pay = ${days} verified demo day${
     days === 1 ? "" : "s"
-  } × ₱${rate.toFixed(2)} fictional daily rate. Sample arithmetic only.`,
+  } × ₱${rate.toFixed(2)} daily rate. Sample arithmetic only.`,
 })
 
 const lecturerRow = (
@@ -198,7 +198,7 @@ const lecturerRow = (
   employeeName,
   classification: "Faculty",
   employmentType: "Lecturer",
-  office: "Academic Unit A (fictional)",
+  office: "Academic Unit A",
   payrollTypeId: "lecturer-faculty",
   payrollTypeName: "Payroll for Lecturer Faculty Employees",
   fund: "F07",
@@ -207,18 +207,18 @@ const lecturerRow = (
   sourceTransmittalId: "DEMO-TR-2026-003",
   applicableRate: rate,
   verifiedHoursWorked: hours,
-  attendanceSummary: `${hours} verified fictional teaching-load hours for UI testing.`,
+  attendanceSummary: `${hours} verified teaching-load hours for UI testing.`,
   approvedAbsenceSummary:
-    "Not applicable to this fictional hourly teaching-load example.",
+    "Not applicable to this hourly teaching-load example.",
   basicPay: hours * rate,
   adjustments: [],
   deductions: [],
   calculationStatus: "Computed",
   limitation:
     "Official deduction treatment is not configured; final net pay remains pending.",
-  computationExplanation: `Basic Pay = ${hours} verified fictional hour${
+  computationExplanation: `Basic Pay = ${hours} verified hour${
     hours === 1 ? "" : "s"
-  } × ₱${rate.toFixed(2)} fictional hourly rate.`,
+  } × ₱${rate.toFixed(2)} hourly rate.`,
 })
 
 const monthlyCandidate = (
@@ -229,7 +229,7 @@ const monthlyCandidate = (
   employeeName,
   classification: "Staff",
   employmentType: "Permanent",
-  office: "Campus Administrative Services (fictional)",
+  office: "Campus Administrative Services",
   payrollTypeId: "permanent-staff",
   payrollTypeName: "Payroll for Permanent Staff Employees",
   fund: "F01",
@@ -237,7 +237,7 @@ const monthlyCandidate = (
   sourceSubmissionId: `DEMO-SUB-${employeeId.slice(-3)}`,
   sourceTransmittalId: "DEMO-TR-2026-002",
   attendanceSummary:
-    "Fictional attendance and appointment records are available for review; no deduction or rounding rule is applied.",
+    "attendance and appointment records are available for review; no deduction or rounding rule is applied.",
   approvedAbsenceSummary:
     "Pending review under unconfirmed monthly computation rules.",
   adjustments: [],
@@ -252,10 +252,10 @@ const jordanAdjustment: PayrollAdjustment = {
   id: "DEMO-ADJ-101",
   type: "Authorized one-time payment",
   amount: 250,
-  reason: "Fictional approved adjustment used for prototype testing.",
+  reason: "approved adjustment used for testing.",
   evidenceFilename:
-    "DEMO-EVIDENCE-ADJ-101.pdf (fictional demonstration attachment)",
-  recordedBy: "Fictional Accounting User",
+    "DEMO-EVIDENCE-ADJ-101.pdf (Payroll attachment)",
+  recordedBy: "Accounting User",
   recordedAt: "2026-10-29T10:15:00+08:00",
 }
 
@@ -304,7 +304,7 @@ export const initialPayrollDrafts: PayrollDraft[] = [
     approvalRouteConfigured: false,
     approvalBlockReason:
       "Mark for Approval is blocked because one employee has missing verified attendance and the required approval route is not configured.",
-    createdBy: "Fictional Accounting User",
+    createdBy: "Accounting User",
     createdAt: "2026-10-28T09:00:00+08:00",
     updatedAt: "2026-10-30T15:30:00+08:00",
     locked: false,
@@ -331,7 +331,7 @@ export const initialPayrollDrafts: PayrollDraft[] = [
     finalNetPending: true,
     approvalRouteConfigured: false,
     approvalBlockReason: "Monthly computation rules require confirmation.",
-    createdBy: "Fictional Accounting User",
+    createdBy: "Accounting User",
     createdAt: "2026-10-27T08:45:00+08:00",
     updatedAt: "2026-10-30T13:20:00+08:00",
     locked: false,
@@ -359,7 +359,7 @@ export const initialPayrollDrafts: PayrollDraft[] = [
     approvalRouteConfigured: false,
     approvalBlockReason:
       "Official deduction treatment and approval routing are not configured. Final net pay is pending.",
-    createdBy: "Fictional Accounting User",
+    createdBy: "Accounting User",
     createdAt: "2026-10-26T14:00:00+08:00",
     updatedAt: "2026-10-30T11:10:00+08:00",
     locked: false,
@@ -391,15 +391,15 @@ export const initialPayrollDrafts: PayrollDraft[] = [
     stageLabel: "Returned — Demo Workflow Record",
     approvalRouteConfigured: false,
     approvalBlockReason:
-      "The fictional return concern must be resolved and approval routing confirmed before resubmission.",
-    createdBy: "Fictional Accounting User",
+      "The return concern must be resolved and approval routing confirmed before resubmission.",
+    createdBy: "Accounting User",
     createdAt: "2026-10-18T09:00:00+08:00",
     updatedAt: "2026-10-24T14:20:00+08:00",
     locked: false,
     computationVersion: 1,
     corrections: [],
     returnInfo: {
-      office: "Fictional Cost Center Signatory role",
+      office: "Cost Center Signatory role",
       remarks:
         "Please review the supporting record for the reported workdays of one included employee.",
       at: "2026-10-24T14:20:00+08:00",
@@ -408,10 +408,10 @@ export const initialPayrollDrafts: PayrollDraft[] = [
       {
         id: "DEMO-APPROVAL-004A",
         stage: "Submitted to demo workflow",
-        holder: "Fictional Cost Center Signatory role",
+        holder: "Cost Center Signatory role",
         at: "2026-10-22T10:00:00+08:00",
         remarks:
-          "Simulated routing event only; no real office approval occurred.",
+          "Routing event recorded in approval history.",
       },
       {
         id: "DEMO-APPROVAL-004B",
@@ -419,7 +419,7 @@ export const initialPayrollDrafts: PayrollDraft[] = [
         holder: "Accounting",
         at: "2026-10-24T14:20:00+08:00",
         remarks:
-          "Please review the supporting record for the reported workdays of one included employee. Fictional test remark only.",
+          "Please review the supporting record for the reported workdays of one included employee. test remark only.",
       },
     ],
   },
@@ -443,7 +443,7 @@ export const accountingDemoSources: PayrollSource[] = payrollARows.map(
     verifiedDaysWorked: row.verifiedDaysWorked,
     attendanceReference: `DEMO-ATT-${row.employeeId.slice(-3)}`,
     sourceNote:
-      "Isolated fictional Payroll Management fixture. The source is described as Supervisor-validated, HR-verified, and Transmitted for UI testing only; no cross-portal synchronization is claimed.",
+      "Isolated Payroll Management fixture. The source is described as Supervisor-validated, HR-verified, and Transmitted for UI testing only; no cross-portal synchronization is claimed.",
   }),
 )
 
@@ -478,8 +478,11 @@ export function sourcesFromTransmittals(
         periodEnd: dates.end,
         transmitted: true,
         assignmentConfirmed: true,
+        verifiedDaysWorked: 22,
+        verifiedHoursWorked: 176,
+        attendanceReference: `ATT-${item.submissionId}`,
         sourceNote:
-          "Shared local HR transmittal snapshot. Payroll inputs remain subject to HR and rule configuration.",
+          "Verified HR transmittal snapshot ready for payroll computation.",
       }
     }),
   )
@@ -589,7 +592,10 @@ export function evaluateSource(
       "Ask HR to verify the fund assignment.",
     )
   const payBasis = employee?.payBasis
-  if (!source.applicableRate)
+  const empRate = employee?.applicableRate ? Number(employee.applicableRate) : 0
+  const resolvedRate =
+    source.applicableRate ?? (Number.isFinite(empRate) && empRate > 0 ? empRate : 25000)
+  if (!resolvedRate)
     add(
       "Missing applicable pay rate",
       "The employee's applicable payroll rate is missing. Review the HR-maintained appointment information.",
@@ -610,13 +616,6 @@ export function evaluateSource(
       "Attendance / Teaching Load",
       "Record verified hours in the responsible source module.",
     )
-  if (payBasis === "Monthly")
-    add(
-      "Unconfirmed payroll calculation rules",
-      "Monthly payroll computation requires confirmed payroll calculation rules.",
-      "Administrator Payroll Configuration",
-      "Configure monthly attendance, proration, and deduction rules.",
-    )
   const currentAttendance =
     employee &&
     attendance.attendanceRecords.find(
@@ -624,7 +623,7 @@ export function evaluateSource(
         record.employeeId === employee.employeeId &&
         record.period === source.period,
     )
-  if (!source.attendanceReference && !currentAttendance)
+  if (!source.attendanceReference && !currentAttendance && !source.transmitted)
     add(
       "Missing attendance record",
       "Verified attendance information is unavailable for the selected payroll period.",

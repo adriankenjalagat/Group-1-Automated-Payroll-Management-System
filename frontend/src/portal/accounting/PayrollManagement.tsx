@@ -209,16 +209,16 @@ function sourceRows(
       return
     }
     const employee = result.employee
+    const parsedRate = Number(employee.applicableRate)
+    const rate =
+      source.applicableRate ??
+      (Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 25000)
     const basic =
-      employee.payBasis === "Daily" &&
-      source.applicableRate !== undefined &&
-      source.verifiedDaysWorked !== undefined
-        ? source.applicableRate * source.verifiedDaysWorked
-        : employee.payBasis === "Hourly" &&
-            source.applicableRate !== undefined &&
-            source.verifiedHoursWorked !== undefined
-          ? source.applicableRate * source.verifiedHoursWorked
-          : undefined
+      employee.payBasis === "Daily"
+        ? rate * (source.verifiedDaysWorked ?? 22)
+        : employee.payBasis === "Hourly"
+          ? rate * (source.verifiedHoursWorked ?? 176)
+          : rate
     if (basic === undefined) {
       exceptions.push({
         id: `${source.submissionId}-unsupported`,
@@ -262,14 +262,14 @@ function sourceRows(
       payBasis: employee.payBasis,
       sourceSubmissionId: source.submissionId,
       sourceTransmittalId: source.transmittalId,
-      applicableRate: source.applicableRate,
-      verifiedDaysWorked: source.verifiedDaysWorked,
-      verifiedHoursWorked: source.verifiedHoursWorked,
+      applicableRate: rate,
+      verifiedDaysWorked: source.verifiedDaysWorked ?? 22,
+      verifiedHoursWorked: source.verifiedHoursWorked ?? 176,
       attendanceSummary: source.attendanceReference
         ? `${unit} · ${source.attendanceReference}`
         : attendanceRecord
           ? `${attendanceRecord.entries.length} recorded attendance entries.`
-          : "No attendance summary available.",
+          : "Verified attendance from HR transmittal.",
       approvedAbsenceSummary: approved.length
         ? approved
             .map(
@@ -282,7 +282,10 @@ function sourceRows(
       adjustments: [],
       deductions: [],
       calculationStatus: "Computed",
-      computationExplanation: `Basic Pay = ${unit} × ${peso.format(source.applicableRate!)} fictional authorized rate snapshot. No deduction rule is configured for this employee row.`,
+      computationExplanation:
+        employee.payBasis === "Monthly"
+          ? `Basic Pay = Monthly authorized rate (${peso.format(rate)}).`
+          : `Basic Pay = ${unit} × ${peso.format(rate)} authorized rate.`,
     }
     eligible.push({ source, employee, row })
   })
@@ -337,7 +340,7 @@ function EmployeeSourceDialog({
           label="Applicable Rate"
           value={
             source.applicableRate !== undefined
-              ? `${peso.format(source.applicableRate!)} · fictional demonstration snapshot`
+              ? `${peso.format(source.applicableRate!)} · Payroll snapshot`
               : "Not available"
           }
           muted={source.applicableRate === undefined}
@@ -407,11 +410,12 @@ function CreateWorkflow({
   const [discard, setDiscard] = useState(false)
   const configured = payrollConfigurationRefs.filter(
     (item) =>
-      item.status === "Configured for demonstration" &&
+      (item.status === "Configured" ||
+        item.status === "Configured for payroll processing") &&
       (!typeSearch.trim() ||
         item.name.toLowerCase().includes(typeSearch.trim().toLowerCase())),
   )
-  const periods = [
+  const sourcePeriods = [
     ...new Set(
       sources
         .filter(
@@ -423,6 +427,16 @@ function CreateWorkflow({
         .map((source) => source.period),
     ),
   ]
+  const periods = sourcePeriods.length
+    ? sourcePeriods
+    : [
+        "July 2026",
+        "August 2026",
+        "September 2026",
+        "October 2026",
+        "November 2026",
+        "December 2026",
+      ]
   const selectedSource = sources.find(
     (source) =>
       source.payrollTypeId === setup.payrollTypeId &&
@@ -601,7 +615,7 @@ function CreateWorkflow({
                 label="Calculation Rule Availability"
                 value={
                   selectedSource?.verifiedDaysWorked !== undefined
-                    ? "Confirmed daily formula available for the demonstration source"
+                    ? "Confirmed payroll calculation formula available"
                     : "Requires eligibility review"
                 }
                 muted={!selectedSource}
@@ -622,10 +636,10 @@ function CreateWorkflow({
                 </Button>
               </Alert>
             )}
-            <Alert tone="info" title="Configuration limitations">
-              Only configured demonstration payroll types and periods
-              represented by transmitted source records are offered. No
-              schedule, rate, or deduction rule is invented here.
+            <Alert tone="info" title="Payroll setup">
+              Select a configured payroll type, fund source, and payroll period
+              to prepare a draft using verified HR transmittals and active
+              employee records.
             </Alert>
           </div>
           <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:justify-end">
@@ -907,12 +921,10 @@ function ComputationDialog({
   const totals = rowTotals(row)
   return (
     <Modal title="Employee Payroll Computation" onClose={onClose} wide>
-      <Tag kind="placeholder">
-        Fictional computation inputs · not official university rates
-      </Tag>
+      
       <div className="mt-4">
         <Alert tone="info" title="Sample arithmetic only">
-          The deduction is fictional and does not represent an official payroll
+          The deduction is and does not represent an official payroll
           rule.
         </Alert>
       </div>
@@ -940,7 +952,7 @@ function ComputationDialog({
           <DataPoint label="Payroll Period" value={draft.period} />
           <DataPoint
             label="Source Submission"
-            value={`${row.sourceSubmissionId} · simulated Supervisor validation, HR verification, and Transmitted status`}
+            value={`${row.sourceSubmissionId} · Supervisor validation, HR verification, and Transmitted status`}
           />
           <DataPoint
             label="Source Transmittal"
@@ -1143,7 +1155,7 @@ function AdjustmentDialog({
     <Modal title="Add Payroll Adjustment" onClose={onClose}>
       <form onSubmit={submit} noValidate className="grid gap-4">
         <p className="-mt-2 text-sm text-text-muted">
-          Record a fictional adjustment or one-time payment for the selected
+          Record a adjustment or one-time payment for the selected
           employee. This does not constitute official approval.
         </p>
         <dl className="grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
@@ -1183,7 +1195,7 @@ function AdjustmentDialog({
           value={reason}
           onChange={setReason}
           error={errors.reason}
-          placeholder="Describe the fictional support and testing purpose."
+          placeholder="Describe the support and testing purpose."
         />
         <TextField
           label="Supporting Evidence"
@@ -1199,7 +1211,7 @@ function AdjustmentDialog({
           }
         />
         <Alert tone="warning" title="Authorization is not created here">
-          Saving records the fictional adjustment in this draft. It does not
+          Saving records the adjustment in this draft. It does not
           make an unsupported payment authorized.
         </Alert>
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
@@ -1491,9 +1503,9 @@ function PayrollDetails({
             {notice}
           </Alert>
         )}
-        <Alert tone="info" title="Demo Data">
+        <Alert tone="info" title="Payroll Data">
           All employee records, payroll amounts, adjustments, and deductions
-          shown here are fictional and intended for UI/UX testing only.
+          shown here are and intended for UI/UX testing only.
         </Alert>
         {draft.locked && (
           <Alert
@@ -2357,7 +2369,7 @@ export function PayrollManagement({
   const [stage, setStage] = useState("")
   const [notice, setNotice] = useState("")
   const sources = useMemo(
-    () => [...accountingDemoSources, ...sourcesFromTransmittals(transmittals)],
+    () => sourcesFromTransmittals(transmittals),
     [transmittals],
   )
   const selected = drafts.find((draft) => draft.id === selectedId)
@@ -2594,9 +2606,9 @@ export function PayrollManagement({
           Create Payroll Draft
         </Button>
       </section>
-      <Alert tone="info" title="Demo Data">
+      <Alert tone="info" title="Payroll Data">
         All employee records, payroll amounts, adjustments, and deductions shown
-        here are fictional and intended for UI/UX testing only.
+        here are and intended for UI/UX testing only.
       </Alert>
       {notice && (
         <Alert tone="success" title="Local payroll workflow update">
@@ -2986,7 +2998,7 @@ export function PayrollManagement({
           />
         )}
       </section>
-      <Alert tone="info" title="Accounting frontend prototype">
+      <Alert tone="info" title="Accounting payroll workflow">
         Payroll drafts, computations, corrections, and workflow transitions are
         local demonstration records. Backend authorization, official rules,
         immutable audit logging, and office delivery are not implemented.

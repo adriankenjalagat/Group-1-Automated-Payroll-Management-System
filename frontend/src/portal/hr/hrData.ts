@@ -1,3 +1,5 @@
+import { MSU_OFFICIAL_OFFICES } from '../shared/msuTemplates'
+
 export type EmployeeClassification = 'Faculty' | 'Staff'
 export type EmploymentStatus = 'Active' | 'Inactive' | 'Resigned'
 export type FundSource = 'F01' | 'F05' | 'F07'
@@ -7,7 +9,7 @@ export type PayrollConfigurationRef = {
   id: string
   name: string
   classification: EmployeeClassification
-  status: 'Configured' | 'Configured for demonstration' | 'Pending configuration confirmation'
+  status: 'Configured' | 'Configured for payroll processing' | 'Pending configuration confirmation'
 }
 
 export type PayrollAssignment = {
@@ -74,17 +76,7 @@ export const payrollConfigurationRefs: PayrollConfigurationRef[] = [
 ]
 
 export const employmentTypeOptions = ['Permanent', 'Contractual', 'Job Order', 'Temporary', 'Lecturer', 'Regular']
-export const officeOptions = [
-  'College of Fisheries',
-  'College of Agriculture',
-  'College of Business and Information Technology',
-  'Campus Administrative Services',
-  'Human Resource Management Office',
-  'Accounting Office',
-  'Budget Office',
-  'Cashier Office',
-  'Office of the Chancellor',
-]
+export const officeOptions = MSU_OFFICIAL_OFFICES
 export const supervisorOptions = ['Alex Rivera', 'Jordan Reyes', 'Morgan Santos']
 export const fundOptions: FundSource[] = ['F01', 'F05', 'F07']
 export const payBasisOptions: PayBasis[] = ['Monthly', 'Daily', 'Hourly']

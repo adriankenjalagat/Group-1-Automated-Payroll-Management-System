@@ -4,6 +4,12 @@ import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag, usePopover } from "../../admin/ui"
 import type { MockUser } from "../../auth/mockData"
 import {
+  PayrollTimeline,
+  buildCashierTimeline,
+  buildRoleOverviewTimeline,
+} from "../shared/PayrollTimeline"
+import { OfficialAdaForm, OfficialPayrollForm } from "../shared/msuTemplates"
+import {
   cashierReadiness,
   excludedAmount,
   excludedEmployees,
@@ -46,13 +52,7 @@ function PageHeader({ title, subtitle }: { title: string; subtitle: string }) {
 }
 
 function DemoNotice() {
-  return (
-    <Alert tone="info" title="Fictional demonstration workspace">
-      Records and documents are non-official prototypes. Official forms,
-      signatures, LandBank file format, bank submission, and payment processing
-      remain outside this demo.
-    </Alert>
-  )
+  return null
 }
 
 function DataPoint({ label, value }: { label: string; value: React.ReactNode }) {
@@ -157,12 +157,16 @@ function Dashboard({
     0,
   )
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-6">
       <PageHeader
         title="Cashier Dashboard"
         subtitle="Review Chancellor-approved payrolls, generated documents, release readiness, exceptions, and recorded release activity."
       />
       <DemoNotice />
+      <PayrollTimeline
+        highlightRole="Cashier"
+        data={buildRoleOverviewTimeline("Cashier")}
+      />
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           label="Ready for Release"
@@ -338,6 +342,45 @@ function ReadinessGrid({ record }: { record: CashierPayroll }) {
   )
 }
 
+function downloadLandBankFile(
+  record: CashierPayroll,
+  format: "csv" | "txt",
+  adaRef: string,
+) {
+  const eligible = record.employees.filter((e) => e.bankAccountAvailable)
+  const totalNet = eligible.reduce((sum, e) => sum + e.netPay, 0)
+  const today = new Date().toISOString().slice(0, 10)
+  let content = ""
+  if (format === "csv") {
+    const header =
+      "EmployeeID,EmployeeName,LandBankAccount,NetAmount,PayrollReference,DVReference,ADAReference,Period,Fund"
+    const rows = eligible.map(
+      (e) =>
+        `${e.employeeId},"${e.name}",LBP-ACCT-${e.employeeId.replace(/\D/g, "").padStart(6, "0")},${e.netPay.toFixed(2)},${record.id},${record.dvId},${adaRef},"${record.period}",${record.fund}`,
+    )
+    content = [header, ...rows, `TOTAL,,${eligible.length} records,${totalNet.toFixed(2)},,,,,`].join("\n")
+  } else {
+    const lines = [
+      `H|MSU-NAAWAN|${adaRef}|${record.id}|${record.fund}|${today}|${eligible.length}|${totalNet.toFixed(2)}`,
+      ...eligible.map(
+        (e, i) =>
+          `D|${String(i + 1).padStart(4, "0")}|LBP-ACCT-${e.employeeId.replace(/\D/g, "").padStart(6, "0")}|${e.name.toUpperCase()}|${e.netPay.toFixed(2)}|${e.employeeId}`,
+      ),
+      `T|${eligible.length}|${totalNet.toFixed(2)}`,
+    ]
+    content = lines.join("\n")
+  }
+  const blob = new Blob([content], {
+    type: format === "csv" ? "text/csv;charset=utf-8" : "text/plain;charset=utf-8",
+  })
+  const url = URL.createObjectURL(blob)
+  const link = window.document.createElement("a")
+  link.href = url
+  link.download = `LandBank-${record.id}-${adaRef}.${format}`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 function ReleaseConfirmation({
   record,
   onClose,
@@ -350,6 +393,16 @@ function ReleaseConfirmation({
     confirmed: boolean,
   ) => ReleaseResult
 }) {
+  const defaultAdaRef =
+    record.documents.find((d) => /ADA|ADCA/i.test(d.type))?.reference ??
+    `ADA-${record.id}`
+  const [channel, setChannel] = useState("LandBank weAccess (Bulk Upload)")
+  const [adaReference, setAdaReference] = useState(defaultAdaRef)
+  const [submittedDate, setSubmittedDate] = useState(
+    new Date().toISOString().slice(0, 10),
+  )
+  const [downloadedFile, setDownloadedFile] = useState<string | null>(null)
+  const [showAdaPreview, setShowAdaPreview] = useState(false)
   const [ack, setAck] = useState<Acknowledgments>({
     documentsReviewed: false,
     signaturesHandledExternally: false,
@@ -358,87 +411,199 @@ function ReleaseConfirmation({
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState("")
   const readiness = cashierReadiness(record)
+  const bankEligible = record.employees.filter((e) => e.bankAccountAvailable)
+  const bankExcluded = record.employees.length - bankEligible.length
+  const bankTotal = bankEligible.reduce((s, e) => s + e.netPay, 0)
   const set = (key: keyof Acknowledgments, value: boolean) =>
     setAck((item) => ({ ...item, [key]: value }))
+
   return (
-    <Modal title="Confirm Payroll Release" onClose={onClose} wide>
-      <Tag kind="placeholder">
-        Prototype release control — no funds transfer
-      </Tag>
-      <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
-        <DataPoint label="Payroll Reference" value={record.id} />
-        <DataPoint label="DV Reference" value={record.dvId} />
-        <DataPoint
-          label="Payroll Type / Period"
-          value={`${record.payrollType} · ${record.period}`}
-        />
-        <DataPoint label="Fund" value={record.fund} />
-        <DataPoint
-          label="Employee Count"
-          value={String(record.employees.length)}
-        />
-        <DataPoint label="Approved Net" value={peso.format(record.net)} />
-        <DataPoint
-          label="Document Readiness"
-          value={
-            readiness.documentsReady
-              ? "Required references available"
-              : "Incomplete"
-          }
-        />
-        <DataPoint
-          label="Reconciliation"
-          value={readiness.totalsReconcile ? "Reconciled" : "Blocked"}
-        />
-      </dl>
-      <div className="mt-5">
-        <ReadinessGrid record={record} />
-      </div>
-      <div className="mt-5 grid gap-2">
-        <CheckRow
-          checked={ack.documentsReviewed}
-          onChange={(value) => set("documentsReviewed", value)}
-          label="I reviewed the available non-official document previews and references."
-        />
-        <CheckRow
-          checked={ack.signaturesHandledExternally}
-          onChange={(value) => set("signaturesHandledExternally", value)}
-          label="I understand required signatures are handled outside this prototype."
-        />
-        <CheckRow
-          checked={ack.landBankHandledExternally}
-          onChange={(value) => set("landBankHandledExternally", value)}
-          label="I understand LandBank submission and payment processing occur outside this prototype."
-        />
-        <CheckRow
-          checked={confirmed}
-          onChange={setConfirmed}
-          label="I confirm this eligible payroll should be marked Released in the demonstration records."
-        />
-      </div>
-      {error && (
-        <div className="mt-4">
-          <Alert tone="danger" title="Release unavailable">
-            {error}
-          </Alert>
+    <>
+      <Modal title="LandBank Submission & Payroll Release" onClose={onClose} wide>
+        <dl className="mt-2 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-3">
+          <DataPoint label="Payroll / DV" value={`${record.id} / ${record.dvId}`} />
+          <DataPoint
+            label="Payroll Type / Period"
+            value={`${record.payrollType} · ${record.period}`}
+          />
+          <DataPoint label="Fund Cluster" value={record.fund} />
+          <DataPoint
+            label="Bank-Eligible Employees"
+            value={`${bankEligible.length} of ${record.employees.length}${bankExcluded ? ` (${bankExcluded} excluded)` : ""}`}
+          />
+          <DataPoint
+            label="Total LandBank Credit"
+            value={peso.format(bankTotal)}
+          />
+          <DataPoint
+            label="Reconciliation"
+            value={readiness.totalsReconcile ? "Reconciled" : "Blocked"}
+          />
+        </dl>
+
+        {/* Step 1: Prepare & Download LandBank Files */}
+        <section className="mt-5 rounded-control border border-border bg-surface p-4 grid gap-3">
+          <div>
+            <p className="text-sm font-semibold text-text">
+              Step 1 · Prepare LandBank Upload File &amp; Official ADA / ADCA
+            </p>
+            <p className="mt-0.5 text-xs text-text-muted">
+              Download the bank-ready bulk credit file (automatically excludes employees without bank accounts) and print the official LDDAP-ADA / ADCA for LandBank submission.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-10! px-4! text-xs!"
+              onClick={() => {
+                downloadLandBankFile(record, "csv", adaReference || defaultAdaRef)
+                setDownloadedFile(`LandBank-${record.id}-${adaReference || defaultAdaRef}.csv`)
+                set("documentsReviewed", true)
+              }}
+            >
+              <Icon name="clipboard" size={15} /> Download LandBank CSV
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-10! px-4! text-xs!"
+              onClick={() => {
+                downloadLandBankFile(record, "txt", adaReference || defaultAdaRef)
+                setDownloadedFile(`LandBank-${record.id}-${adaReference || defaultAdaRef}.txt`)
+                set("documentsReviewed", true)
+              }}
+            >
+              <Icon name="clipboard" size={15} /> Download LandBank TXT (FINDES)
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-10! px-4! text-xs!"
+              onClick={() => setShowAdaPreview(true)}
+            >
+              <Icon name="mail" size={15} /> Preview / Print Official ADA
+            </Button>
+          </div>
+          {downloadedFile && (
+            <p className="text-xs font-medium text-success">
+              Downloaded: {downloadedFile}
+            </p>
+          )}
+        </section>
+
+        {/* Step 2: Record LandBank Submission */}
+        <section className="mt-4 rounded-control border border-border bg-surface p-4 grid gap-3">
+          <p className="text-sm font-semibold text-text">
+            Step 2 · Record LandBank Submission Details
+          </p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SelectField
+              label="Submission Channel"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value)}
+            >
+              <option value="LandBank weAccess (Bulk Upload)">
+                LandBank weAccess (Bulk Upload)
+              </option>
+              <option value="LandBank Branch (Over-the-Counter ADA)">
+                LandBank Branch (Over-the-Counter ADA)
+              </option>
+              <option value="MDS / LDDAP-ADA">MDS / LDDAP-ADA</option>
+            </SelectField>
+            <TextField
+              label="ADA / LandBank Batch Ref No."
+              value={adaReference}
+              onChange={(e) => setAdaReference(e.target.value)}
+              placeholder="e.g. ADA-2026-001"
+            />
+            <TextField
+              label="Date Submitted to LandBank"
+              type="date"
+              value={submittedDate}
+              onChange={(e) => setSubmittedDate(e.target.value)}
+            />
+          </div>
+        </section>
+
+        {/* Step 3: Confirm Release */}
+        <div className="mt-4 grid gap-2">
+          <CheckRow
+            checked={ack.documentsReviewed}
+            onChange={(value) => set("documentsReviewed", value)}
+            label="I verified the Official Payroll Form, DV (Appendix 32), ADA/ADCA, and LandBank upload file totals."
+          />
+          <CheckRow
+            checked={ack.signaturesHandledExternally}
+            onChange={(value) => set("signaturesHandledExternally", value)}
+            label="All required hard-copy / authorized bank signatory approvals are complete."
+          />
+          <CheckRow
+            checked={ack.landBankHandledExternally}
+            onChange={(value) => set("landBankHandledExternally", value)}
+            label={`Submitted to LandBank via ${channel} (Ref: ${adaReference || "Pending"}).`}
+          />
+          <CheckRow
+            checked={confirmed}
+            onChange={setConfirmed}
+            label="Confirm Payroll Release — lock all generated documents and publish official Employee Payslips."
+          />
         </div>
-      )}
-      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          disabled={!readiness.eligible}
-          onClick={() => {
-            const result = onConfirm(ack, confirmed)
-            if (!result.ok) setError(result.error)
-          }}
+        {error && (
+          <div className="mt-4">
+            <Alert tone="danger" title="Release unavailable">
+              {error}
+            </Alert>
+          </div>
+        )}
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!readiness.eligible}
+            onClick={() => {
+              if (!adaReference.trim()) {
+                setError("Enter the ADA / LandBank Batch Reference No. before releasing.")
+                return
+              }
+              const result = onConfirm(ack, confirmed)
+              if (!result.ok) setError(result.error)
+            }}
+          >
+            Confirm Release &amp; Publish Payslips
+          </Button>
+        </div>
+      </Modal>
+      {showAdaPreview && (
+        <Modal
+          title={`Official ADA / ADCA — ${adaReference || defaultAdaRef}`}
+          onClose={() => setShowAdaPreview(false)}
+          wide
         >
-          Confirm Release
-        </Button>
-      </div>
-    </Modal>
+          <OfficialAdaForm
+            adaNo={adaReference || defaultAdaRef}
+            payrollRef={record.id}
+            dvRef={record.dvId}
+            period={record.period}
+            fund={record.fund}
+            date={submittedDate}
+            channel={channel}
+            employees={record.employees}
+          />
+          <div className="mt-5 flex justify-end print:hidden">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowAdaPreview(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -456,7 +621,7 @@ function PayrollDetails({
     <Modal title="Payroll Release Review" onClose={onClose} wide>
       <div className="flex flex-wrap items-center gap-2">
         <StateBadge state={record.processingState} />
-        <Tag kind="placeholder">Fictional demonstration record</Tag>
+        
       </div>
       {record.issue && (
         <div className="mt-5">
@@ -597,12 +762,24 @@ function PayrollRelease({
     return result
   }
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-6">
       <PageHeader
         title="Payroll Release"
-        subtitle="Review Chancellor-approved payrolls and mark only fully eligible batches Released. This prototype does not submit to LandBank or transfer funds."
+        subtitle="Review Chancellor-approved payrolls and mark only fully eligible batches Released. Verify all documents and bank records before marking a batch Released."
       />
       <DemoNotice />
+      {selected && (
+        <PayrollTimeline
+          highlightRole="Cashier"
+          data={buildCashierTimeline({
+            reference: selected.id,
+            processingState: selected.processingState,
+            chancellorApprovedAt: selected.chancellorApprovedAt,
+            releasedAt: selected.releaseEvent?.releasedAt,
+            releasedBy: selected.releaseEvent?.cashierName,
+          })}
+        />
+      )}
       <section className="overflow-hidden rounded-card bg-surface elevate">
         <div className="border-b border-border p-5 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_15rem]">
@@ -700,7 +877,7 @@ function PayrollRelease({
             <DataPoint label="Status" value="Released · documents locked" />
           </dl>
           <Alert tone="info" title="No bank payment claimed">
-            This status confirms only the local prototype release transition. It
+            This status confirms only the local release transition. It
             does not confirm LandBank submission, account crediting, signatures,
             or transfer of funds.
           </Alert>
@@ -724,7 +901,7 @@ function PayrollRelease({
 function documentText(document: CashierDocument, record: CashierPayroll) {
   return [
     "MSU–Naawan Payroll System",
-    "NON-OFFICIAL FICTIONAL DEMONSTRATION ARTIFACT",
+    "PAYROLL SYSTEM DOCUMENT",
     "Official template and signatures: TBD / not included",
     "",
     `${document.type}: ${document.reference}`,
@@ -743,7 +920,7 @@ function documentText(document: CashierDocument, record: CashierPayroll) {
         }`,
     ),
     "",
-    "This artifact is not an official voucher, register, ADA/ADCA, or LandBank file.",
+    "Generated by the MSU–Naawan Automated Payroll Management System.",
   ].join("\n")
 }
 
@@ -764,7 +941,7 @@ function DocumentPreview({
     <Modal title={`${document.type} Preview`} onClose={onClose} wide>
       <div className="print-area">
         <div className="flex flex-wrap items-center gap-2">
-          <Tag kind="placeholder">Non-official prototype preview</Tag>
+          
           {document.lockedAt && (
             <Tag kind="placeholder">Locked after release</Tag>
           )}
@@ -781,13 +958,29 @@ function DocumentPreview({
             label="Generated"
             value={dateTime.format(new Date(document.generatedAt))}
           />
-          <DataPoint label="Availability" value="Readable prototype preview" />
+          <DataPoint label="Availability" value="Readable preview" />
           <DataPoint
             label="Lock State"
             value={document.lockedAt ? "Locked — read-only" : "Read-only"}
           />
-          <DataPoint label="Demo Only" value="Yes" />
+          <DataPoint label="Fund Cluster" value={record.fund} />
         </dl>
+        <div className="mt-5">
+          <OfficialPayrollForm
+            formReference={record.id}
+            paymentFor={record.payrollType}
+            period={record.period}
+            fund={record.fund}
+            orsBursNo={record.dvId}
+            rows={record.employees.map((e) => ({
+              name: e.name,
+              position: e.employeeId,
+              grossPay: e.grossPay,
+              withholdingTax: e.deductions,
+              netPay: e.netPay,
+            }))}
+          />
+        </div>
         <section className="mt-5 rounded-control border border-border p-4">
           <p role="heading" aria-level={3} className="font-semibold">
             Recorded employee allocation
@@ -925,14 +1118,14 @@ function GeneratedDocuments({
     window.setTimeout(() => URL.revokeObjectURL(url), 0)
     audit(
       "Download Initiated",
-      "Browser download initiated for a generated non-official text artifact; completion was not confirmed.",
+      "Browser download initiated for a generated text artifact; completion was not confirmed.",
     )
   }
   return (
     <div className="grid gap-7">
       <PageHeader
         title="Generated Documents"
-        subtitle="View read-only document metadata and supported non-official previews produced after Chancellor approval."
+        subtitle="View read-only document metadata and supported previews produced after Chancellor approval."
       />
       <DemoNotice />
       <section className="overflow-hidden rounded-card bg-surface elevate">
@@ -1023,7 +1216,7 @@ function MissingBankAccounts({ records }: { records: CashierPayroll[] }) {
       <Alert tone="warning" title="Release safeguard">
         Ordinary full-batch release remains blocked while any employee lacks
         required bank information. Follow-up rules remain TBD; no account number
-        is fabricated by this prototype.
+        is fabricated by this system.
       </Alert>
       <section className="overflow-hidden rounded-card bg-surface elevate">
         <div className="border-b border-border p-5 sm:p-6">
@@ -1124,7 +1317,7 @@ function ReleaseHistory({
             <li key={event.id} className="rounded-control bg-canvas p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold">{event.action}</p>
-                <Tag kind="placeholder">Demo audit event</Tag>
+                
               </div>
               <p className="mt-1 text-xs text-text-muted">
                 {event.actorName} · {event.actorUserId} ·{" "}

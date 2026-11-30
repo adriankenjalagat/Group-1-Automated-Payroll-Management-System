@@ -8,6 +8,11 @@ import {
 import { MyAccount, profileFor } from "../../account/MyAccount"
 import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
+import {
+  PayrollTimeline,
+  buildCostCenterTimeline,
+  buildRoleOverviewTimeline,
+} from "../shared/PayrollTimeline"
 import type { MockUser } from "../../auth/mockData"
 import { approvalsApi } from "../../api/approvals"
 import {
@@ -133,18 +138,13 @@ function DataPoint({
 }
 
 function DemoNotice() {
-  return (
-    <Alert tone="info" title="Demo Data">
-      Cost Centers, documents, employees, amounts, and decisions shown here are
-      fictional and intended for prototype testing.
-    </Alert>
-  )
+  return null
 }
 
 function AssignmentNotice() {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-control bg-surface p-4 elevate">
-      <Tag kind="placeholder">Fictional Assignment</Tag>
+      
       <p className="text-sm font-semibold">
         Assigned Cost Center: {demoCostCenterAlpha.name}
       </p>
@@ -277,6 +277,10 @@ export function CostCenterDashboard({
       />
       <DemoNotice />
       <AssignmentNotice />
+      <PayrollTimeline
+        highlightRole="Cost Center Signatory"
+        data={buildRoleOverviewTimeline("Cost Center Signatory")}
+      />
       <p className="text-lg font-semibold">Welcome back, {user.name}</p>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
@@ -387,7 +391,7 @@ export function CostCenterDashboard({
           </p>
         )}
       </section>
-      <Alert tone="warning" title="Frontend authorization prototype">
+      <Alert tone="warning" title="Authorization notice">
         Production Cost Center authorization and durable workflow routing
         require secure backend enforcement.
       </Alert>
@@ -635,7 +639,7 @@ function DocumentPreview({
 }) {
   return (
     <Modal title="Supporting Document" onClose={onClose}>
-      <Tag kind="placeholder">Fictional document metadata</Tag>
+      
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
         <DataPoint label="Document Name" value={document.name} />
         <DataPoint label="Document Type" value={document.type} />
@@ -651,7 +655,7 @@ function DocumentPreview({
       </dl>
       <div className="mt-4">
         <Alert tone="warning" title="Preview unavailable">
-          Fictional demonstration document. An original file preview is not
+          Payroll document. An original file preview is not
           available.
         </Alert>
       </div>
@@ -895,6 +899,19 @@ export function CostCenterReview({
           <StatusTag request={request} />
           <Tag kind="placeholder">{request.costCenterName}</Tag>
         </div>
+        <PayrollTimeline
+          highlightRole="Cost Center Signatory"
+          data={buildCostCenterTimeline({
+            reference: request.documentReference,
+            documentType: request.documentType,
+            state: request.state,
+            actor: request.decisions[request.decisions.length - 1]?.actorName,
+            timestamp:
+              request.decisions[request.decisions.length - 1]?.recordedAt ??
+              request.receivedAt,
+            remarks: request.returnInfo?.remarks,
+          })}
+        />
         <section className="rounded-card bg-surface p-5 elevate">
           <dl className="grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2 xl:grid-cols-3">
             <DataPoint
@@ -1045,7 +1062,7 @@ export function CostCenterReview({
                     label="Previous Payroll Approval"
                     value={
                       request.previousPayrollApprovalComplete
-                        ? "Completed in fictional prior-stage record"
+                        ? "Completed in prior-stage record"
                         : "Not recorded"
                     }
                   />
@@ -1057,7 +1074,7 @@ export function CostCenterReview({
               />
             </dl>
             <p className="mt-4 text-xs text-text-muted">
-              Amounts are recorded fictional snapshots. This portal does not
+              Amounts are recorded snapshots. This portal does not
               calculate salaries, deductions, or official obligation amounts.
             </p>
           </section>

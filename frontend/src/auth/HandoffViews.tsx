@@ -36,7 +36,7 @@ export function DashboardHandoff({ user, role, onSignOut, onSwitch }: { user: Mo
   }, [])
   return (
     <>
-      <ViewHeader title="You’re signed in" subtitle="This is where the prototype hands off to the role dashboard." />
+      <ViewHeader title="You’re signed in" subtitle="Proceeding to your assigned role dashboard." />
       <div className="flex items-center gap-3 rounded-control bg-info-soft p-3 mb-4">
         <div className="size-11 rounded-full bg-primary text-on-primary grid place-items-center text-sm font-semibold">{initials(user.name)}</div>
         <div className="text-sm min-w-0">

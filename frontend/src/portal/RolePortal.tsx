@@ -11,11 +11,26 @@ import {
 } from "../api"
 import logo from "../assets/logo.png"
 import { Button, Icon } from "../MsuPayroll"
-import { users, type MockUser } from "../auth/mockData"
+import { type MockUser, type Role } from "../auth/mockData"
+import { DevUserSwitcher } from "./shared/DevUserSwitcher"
 import { Avatar, SelectField, usePopover } from "../admin/ui"
 import { MyAccount, profileFor } from "../account/MyAccount"
-import { EmployeeMyAccount } from "./EmployeeMyAccount"
 import { PlannedModule } from "./PlannedModule"
+import {
+  PortalAccountMenu,
+  PortalHeaderBell,
+  PortalNotificationsPage,
+  PortalPageHeader,
+  ThemeToggle,
+  useTheme,
+  type PortalNoticeItem,
+} from "./shared/PortalUi"
+import {
+  budgetDocToDvRecord,
+  costCenterPayrollToBudgetPayroll,
+  payrollDraftToCostCenterRequest,
+  submissionToVerification,
+} from "./shared/workflowHandoffs"
 import { EmployeeDashboard } from "./EmployeeDashboard"
 import {
   MySubmissions,
@@ -81,6 +96,7 @@ import {
   initialBudgetDocuments,
   initialBudgetNotifications,
   initialBudgetPayrolls,
+  type BudgetApprovedPayroll,
   type BudgetDocument,
   type BudgetNotification,
 } from "./budget/budgetData"
@@ -167,124 +183,27 @@ import {
   initialTransmittals,
   type TransmittalRecord,
 } from "./hr/Transmittals"
-import { portalName, portalRoles, roleNav, type PortalRole } from "./roles"
-
-function useTheme() {
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem("msu-theme")
-    return saved
-      ? saved === "dark"
-      : window.matchMedia("(prefers-color-scheme: dark)").matches
-  })
-  useEffect(() => {
-    localStorage.setItem("msu-theme", dark ? "dark" : "light")
-  }, [dark])
-  return [dark, setDark] as const
-}
-
-function ThemeToggle({
-  dark,
-  onToggle,
-}: {
-  dark: boolean
-  onToggle: () => void
-}) {
-  const layer =
-    "absolute inset-0 grid place-items-center transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
-  const on = "scale-100 opacity-100 blur-0"
-  const off = "scale-[0.25] opacity-0 blur-[4px]"
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={dark}
-      aria-label="Dark mode"
-      title={dark ? "Switch to light mode" : "Switch to dark mode"}
-      className="relative size-10 rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer"
-    >
-      <span className={clsx(layer, dark ? off : on)}>
-        <Icon name="sun" size={19} />
-      </span>
-      <span className={clsx(layer, dark ? on : off)}>
-        <Icon name="moon" size={19} />
-      </span>
-    </button>
-  )
-}
-
-function AccountMenu({
-  user,
-  role,
-  onGo,
-  onSignOut,
-}: {
-  user: MockUser
-  role: PortalRole
-  onGo: () => void
-  onSignOut: () => void
-}) {
-  const { open, setOpen, ref } = usePopover()
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        data-trigger
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-label={`Account menu for ${user.name}`}
-        className="flex items-center gap-2 h-10 pl-1 pr-2 rounded-control hover:bg-info-soft cursor-pointer"
-      >
-        <Avatar name={user.name} />
-        <span className="hidden md:block text-sm font-medium max-w-40 truncate">
-          {user.name}
-        </span>
-        <Icon name="chevronDown" size={16} className="text-text-muted" />
-      </button>
-      {open && (
-        <div className="elevate absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-card bg-surface p-2 z-30">
-          <div className="px-3 py-2.5">
-            <p className="text-sm font-semibold">{user.name}</p>
-            <p className="text-xs text-text-muted break-all">{user.email}</p>
-            <p className="text-xs text-text-muted mt-1">{portalName[role]}</p>
-          </div>
-          <div className="border-t border-border my-1" />
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false)
-              onGo()
-            }}
-            className="w-full flex items-center gap-3 h-10 px-3 rounded-control text-sm hover:bg-info-soft cursor-pointer"
-          >
-            <Icon name="user" size={17} /> My account
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="w-full flex items-center gap-3 h-10 px-3 rounded-control text-sm hover:bg-info-soft cursor-pointer"
-          >
-            <Icon name="logout" size={17} /> Sign out
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
+import { portalName, roleNav, type PortalRole } from "./roles"
 
 export function RolePortal({
   user,
   initialRole,
   onSignOut,
-  onSwitchDemo,
+  onSwitchUser,
 }: {
   user: MockUser
   initialRole: PortalRole
   onSignOut: () => void
-  onSwitchDemo?: (user: MockUser, role: PortalRole) => void
+  onSwitchUser?: (user: MockUser, role: Role) => void
 }) {
   const [dark, setDark] = useTheme()
   const [role, setRole] = useState<PortalRole>(initialRole)
   const [pageId, setPageId] = useState("dashboard")
+
+  useEffect(() => {
+    setRole(initialRole)
+    setPageId("dashboard")
+  }, [initialRole, user.username])
   const [menu, setMenu] = useState(() => window.innerWidth >= 1024)
   const [employeeNotifications, setEmployeeNotifications] = useState(
     initialEmployeeNotifications,
@@ -300,6 +219,7 @@ export function RolePortal({
   const [resubmitRequestId, setResubmitRequestId] = useState<string | null>(
     null,
   )
+  const [openNewSubmission, setOpenNewSubmission] = useState(false)
   // Tab an HR page should open on when reached from the HR Dashboard or another HR page.
   const [hrTab, setHrTab] = useState<string | undefined>(undefined)
   // Clicking the HR page you are already on returns it to its list view.
@@ -313,22 +233,23 @@ export function RolePortal({
   )
   const [transmittalRecords, setTransmittalRecords] =
     useState<TransmittalRecord[]>(initialTransmittals)
-  const [payrollDrafts, setPayrollDrafts] =
-    useState<PayrollDraft[]>(initialPayrollDrafts)
-  const [dvRecords, setDvRecords] = useState<DvRecord[]>([
-    ...initialDvRecords,
-    ...initialChancellorDvRecords,
-  ])
-  const [historicalImportBatches, setHistoricalImportBatches] =
-    useState<HistoricalImportBatch[]>(initialHistoricalBatches)
-  const [historicalPayrollRecords, setHistoricalPayrollRecords] =
-    useState<HistoricalPayrollRecord[]>(initialHistoricalRecords)
-  const [accountantNotifications, setAccountantNotifications] =
-    useState<AccountantNotification[]>(initialAccountantNotifications)
-  const [supervisorNotifications, setSupervisorNotifications] =
-    useState<SupervisorNotification[]>(initialSupervisorNotifications)
-  const [supervisorSubmissions, setSupervisorSubmissions] =
-    useState<VerificationSubmission[]>(initialSupervisorDemoSubmissions)
+  const [payrollDrafts, setPayrollDrafts] = useState<PayrollDraft[]>([])
+  const [dvRecords, setDvRecords] = useState<DvRecord[]>([])
+  const [historicalImportBatches, setHistoricalImportBatches] = useState<
+    HistoricalImportBatch[]
+  >([])
+  const [historicalPayrollRecords, setHistoricalPayrollRecords] = useState<
+    HistoricalPayrollRecord[]
+  >([])
+  const [accountantNotifications, setAccountantNotifications] = useState<
+    AccountantNotification[]
+  >([])
+  const [supervisorNotifications, setSupervisorNotifications] = useState<
+    SupervisorNotification[]
+  >([])
+  const [supervisorSubmissions, setSupervisorSubmissions] = useState<
+    VerificationSubmission[]
+  >([])
   const [supervisorQueueTab, setSupervisorQueueTab] =
     useState<SupervisorQueueTab>("awaiting")
   const [supervisorSubmissionId, setSupervisorSubmissionId] =
@@ -339,12 +260,15 @@ export function RolePortal({
     tab?: SupervisorHistoryTab
     decisionId?: string
   }>({})
-  const [costCenterRequests, setCostCenterRequests] =
-    useState<CostCenterApprovalRequest[]>(initialCostCenterRequests)
-  const [costCenterHistory, setCostCenterHistory] =
-    useState<CostCenterDecision[]>(initialCostCenterHistory)
-  const [costCenterNotifications, setCostCenterNotifications] =
-    useState<CostCenterNotification[]>(initialCostCenterNotifications)
+  const [costCenterRequests, setCostCenterRequests] = useState<
+    CostCenterApprovalRequest[]
+  >([])
+  const [costCenterHistory, setCostCenterHistory] = useState<
+    CostCenterDecision[]
+  >([])
+  const [costCenterNotifications, setCostCenterNotifications] = useState<
+    CostCenterNotification[]
+  >([])
   const [costCenterSelectedId, setCostCenterSelectedId] =
     useState<string | null>(null)
   const [costCenterPendingTab, setCostCenterPendingTab] =
@@ -353,11 +277,17 @@ export function RolePortal({
     tab: CostCenterHistoryTab
     decisionId?: string
   }>({ tab: "all" })
-  const [budgetDocuments, setBudgetDocuments] = useState<BudgetDocument[]>(
-    initialBudgetDocuments,
+  const [budgetPayrolls, setBudgetPayrolls] = useState<BudgetApprovedPayroll[]>(
+    [],
   )
-  const [budgetNotifications, setBudgetNotifications] =
-    useState<BudgetNotification[]>(initialBudgetNotifications)
+  const [budgetDocuments, setBudgetDocuments] = useState<BudgetDocument[]>([])
+  const [hrNotifications, setHrNotifications] = useState<PortalNoticeItem[]>([])
+  const [accountingNotifications, setAccountingNotifications] = useState<
+    PortalNoticeItem[]
+  >([])
+  const [budgetNotifications, setBudgetNotifications] = useState<
+    BudgetNotification[]
+  >([])
   const [budgetApprovedTab, setBudgetApprovedTab] =
     useState<BudgetApprovedTab>("awaiting")
   const [budgetSelectedPayrollId, setBudgetSelectedPayrollId] =
@@ -402,34 +332,26 @@ export function RolePortal({
     tab?: AccountantHistoryTab
     decisionId?: string
   }>({})
-  const [chancellorNotifications, setChancellorNotifications] =
-    useState<ChancellorNotification[]>(initialChancellorNotifications)
+  const [chancellorNotifications, setChancellorNotifications] = useState<
+    ChancellorNotification[]
+  >([])
   const [chancellorSelectedDvId, setChancellorSelectedDvId] =
     useState<string | null>(null)
   const [chancellorHistoryContext, setChancellorHistoryContext] = useState<{
     tab?: ChancellorHistoryTab
     decisionId?: string
   }>({})
-  const [cashierPayrolls, setCashierPayrolls] = useState<CashierPayroll[]>(
-    initialCashierPayrolls,
-  )
-  const [cashierAuditEvents, setCashierAuditEvents] =
-    useState<CashierAuditEvent[]>(initialCashierAuditEvents)
-  const [cashierNotifications, setCashierNotifications] =
-    useState<CashierNotification[]>(initialCashierNotifications)
+  const [cashierPayrolls, setCashierPayrolls] = useState<CashierPayroll[]>([])
+  const [cashierAuditEvents, setCashierAuditEvents] = useState<
+    CashierAuditEvent[]
+  >([])
+  const [cashierNotifications, setCashierNotifications] = useState<
+    CashierNotification[]
+  >([])
   const [cashierSelectedPayrollId, setCashierSelectedPayrollId] =
     useState<string | null>(null)
-  const [publishedPayslips, setPublishedPayslips] = useState<PayslipRecord[]>([
-    ...payslipRecords,
-    ...initialCashierPayslips,
-  ])
-  const knownCashierHandoffs = useRef(
-    new Set(
-      [...initialDvRecords, ...initialChancellorDvRecords]
-        .map((record) => record.downstreamBundle?.id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  )
+  const [publishedPayslips, setPublishedPayslips] = useState<PayslipRecord[]>([])
+  const knownCashierHandoffs = useRef(new Set<string>())
   const first = useRef(true)
 
   useEffect(() => {
@@ -585,6 +507,97 @@ export function RolePortal({
       .catch((err) =>
         console.warn("Failed to update submission on backend:", err),
       )
+
+    const now = new Date().toISOString()
+
+    // Sync Supervisor Validate/Return into HR Document Verification queue
+    if (submission.status === "Validated") {
+      setVerificationSubmissions((items) => {
+        const exists = items.some((item) => item.id === submission.id)
+        return exists
+          ? items.map((item) => (item.id === submission.id ? submission : item))
+          : [submission, ...items]
+      })
+      setHrNotifications((items) => {
+        const noticeId = `${submission.id}-HR-VALIDATED-${now}`
+        if (items.some((n) => n.id.startsWith(`${submission.id}-HR-VALIDATED`)))
+          return items
+        return [
+          {
+            id: noticeId,
+            title: "Supervisor Validated Submission",
+            description: `Submission ${submission.id} (${submission.period}) was validated by the Immediate Supervisor and is ready for HR verification.`,
+            createdAt: now,
+            read: false,
+            category: "HR Verification",
+            actionLabel: "Verify Document",
+            onAction: () => goHr("verification", "verify"),
+          },
+          ...items,
+        ]
+      })
+    }
+
+    // Sync status back to Employee submissions & notifications
+    const latestDecision =
+      submission.supervisorDecisions?.[submission.supervisorDecisions.length - 1]
+    setEmployeeSubmissions((items) =>
+      items.map((item) =>
+        item.id === submission.id
+          ? {
+              ...item,
+              status:
+                submission.status === "Returned"
+                  ? "Returned"
+                  : submission.status === "Validated"
+                    ? "Validated"
+                    : item.status,
+              returnInfo:
+                submission.status === "Returned"
+                  ? {
+                      by: latestDecision?.supervisor ?? "Immediate Supervisor",
+                      at: latestDecision?.recordedAt ?? now,
+                      remarks:
+                        latestDecision?.remarks ??
+                        item.returnInfo?.remarks ??
+                        "Returned for correction.",
+                    }
+                  : item.returnInfo,
+            }
+          : item,
+      ),
+    )
+    if (submission.status === "Validated" || submission.status === "Returned") {
+      setEmployeeNotifications((items) => {
+        const id = `${submission.id}-EMP-SUP-${submission.status}`
+        if (items.some((n) => n.id === id)) return items
+        return [
+          {
+            id,
+            title:
+              submission.status === "Validated"
+                ? "Submission Validated by Supervisor"
+                : "Submission Returned by Supervisor",
+            message:
+              submission.status === "Validated"
+                ? `Your submission ${submission.id} was validated and forwarded to the HR Office for verification.`
+                : `Your submission ${submission.id} was returned for correction.${latestDecision?.remarks ? ` Remarks: ${latestDecision.remarks}` : ""}`,
+            date: now.slice(0, 10),
+            time: new Date(now).toLocaleTimeString("en-PH", {
+              hour: "numeric",
+              minute: "2-digit",
+            }),
+            read: false,
+            icon: submission.status === "Validated" ? "check" : "alert",
+            tone: submission.status === "Validated" ? "success" : "danger",
+            destination: "status",
+            submissionId: submission.id,
+            actionLabel: "View Details",
+          },
+          ...items,
+        ]
+      })
+    }
   }
 
 
@@ -982,6 +995,235 @@ export function RolePortal({
     })
   }, [budgetDocuments])
 
+  // Sync HR Verification & Transmittal updates back to Employee & Supervisor queues
+  useEffect(() => {
+    setEmployeeSubmissions((items) => {
+      let changed = false
+      const next = items.map((item) => {
+        const verified = verificationSubmissions.find((v) => v.id === item.id)
+        if (!verified) return item
+        const mappedStatus =
+          verified.status === "Transmitted" ||
+          verified.status === "Verified" ||
+          verified.status === "Returned" ||
+          verified.status === "Validated"
+            ? verified.status
+            : item.status
+        if (mappedStatus === item.status) return item
+        changed = true
+        return {
+          ...item,
+          status: mappedStatus,
+          returnInfo:
+            verified.status === "Returned"
+              ? {
+                  by: verified.hrDecision?.reviewedBy ?? "HR Office",
+                  at:
+                    verified.hrDecision?.reviewedAt ?? new Date().toISOString(),
+                  remarks:
+                    verified.hrDecision?.remarks ??
+                    item.returnInfo?.remarks ??
+                    "Returned by HR Office.",
+                }
+              : item.returnInfo,
+        }
+      })
+      return changed ? next : items
+    })
+  }, [verificationSubmissions])
+
+  // Notify Accounting when HR transmits new verified records
+  useEffect(() => {
+    if (!transmittalRecords.length) return
+    setAccountingNotifications((items) => {
+      const additions = transmittalRecords
+        .filter(
+          (tr) => !items.some((n) => n.id === `TR-NOTICE-${tr.id}`),
+        )
+        .map((tr) => ({
+          id: `TR-NOTICE-${tr.id}`,
+          title: "New HR Transmittal Received",
+          description: `Transmittal ${tr.id} (${tr.payrollPeriod}) with ${tr.included.length} verified employee record(s) is ready for Payroll Management.`,
+          createdAt: tr.issuedAt,
+          read: false,
+          category: "HR Transmittal",
+          actionLabel: "Open Payroll Management",
+          onAction: () => openPayrollManagement(),
+        }))
+      return additions.length ? [...additions, ...items] : items
+    })
+  }, [transmittalRecords])
+
+  // Handoff 5: Accounting Payroll ("For Approval") -> Cost Center Signatory
+  useEffect(() => {
+    const forApproval = payrollDrafts.filter((d) => d.stage === "For Approval")
+    if (!forApproval.length) return
+    const created: CostCenterApprovalRequest[] = []
+    setCostCenterRequests((items) => {
+      const additions = forApproval
+        .filter(
+          (draft) =>
+            !items.some(
+              (req) =>
+                req.documentType === "Payroll" &&
+                req.relatedPayroll === draft.id &&
+                req.routingInstanceId ===
+                  `ROUTE-${draft.id}-V${draft.computationVersion}`,
+            ),
+        )
+        .map((draft) => {
+          const req = payrollDraftToCostCenterRequest(draft)
+          created.push(req)
+          return req
+        })
+      return additions.length ? [...additions, ...items] : items
+    })
+    if (created.length) {
+      setCostCenterNotifications((items) => [
+        ...created
+          .filter((req) => !items.some((n) => n.requestId === req.id))
+          .map((req) => ({
+            id: `${req.id}-CC-NOTICE`,
+            recipientAccountId: req.assignedSignatoryAccountId,
+            requestId: req.id,
+            title: "New Payroll for Cost Center Approval",
+            description: `${req.payrollType} (${req.payrollPeriod}) was forwarded by Accounting for your approval.`,
+            documentReference: req.documentReference,
+            documentType: req.documentType,
+            costCenterId: req.costCenterId,
+            costCenterName: req.costCenterName,
+            createdAt: req.receivedAt,
+            read: false,
+          })),
+        ...items,
+      ])
+    }
+  }, [payrollDrafts])
+
+  // Handoff 6: Cost Center Payroll Approval/Return -> Budget Office & Accounting
+  useEffect(() => {
+    const payrollRequests = costCenterRequests.filter(
+      (req) => req.documentType === "Payroll",
+    )
+    if (!payrollRequests.length) return
+
+    const approvedPayrolls = payrollRequests.filter(
+      (req) => req.state === "Approved",
+    )
+    const returnedPayrolls = payrollRequests.filter(
+      (req) => req.state === "Returned",
+    )
+
+    if (approvedPayrolls.length) {
+      setBudgetPayrolls((items) => {
+        const additions = approvedPayrolls
+          .filter((req) => !items.some((p) => p.id === req.relatedPayroll))
+          .map((req) => costCenterPayrollToBudgetPayroll(req))
+        return additions.length ? [...additions, ...items] : items
+      })
+      setBudgetNotifications((items) => {
+        const additions = approvedPayrolls
+          .filter(
+            (req) =>
+              !items.some(
+                (n) => n.eventReference === `${req.id}-BUDGET-READY`,
+              ),
+          )
+          .map((req) => ({
+            id: `${req.id}-BUDGET-READY-NOTICE`,
+            eventReference: `${req.id}-BUDGET-READY`,
+            title: "Approved Payroll Ready for ORAS / BURAS",
+            description: `${req.payrollType} (${req.payrollPeriod}) was approved by Cost Center Signatory and is ready for budget preparation.`,
+            payrollId: req.relatedPayroll,
+            createdAt:
+              req.decisions[req.decisions.length - 1]?.recordedAt ??
+              new Date().toISOString(),
+            read: false,
+            action: "prepare" as const,
+          }))
+        return additions.length ? [...additions, ...items] : items
+      })
+      setPayrollDrafts((drafts) => {
+        let changed = false
+        const next = drafts.map((d) => {
+          const match = approvedPayrolls.find((r) => r.relatedPayroll === d.id)
+          if (!match || d.stage === "Completed") return d
+          changed = true
+          return { ...d, stage: "Completed" as const }
+        })
+        return changed ? next : drafts
+      })
+    }
+
+    if (returnedPayrolls.length) {
+      setPayrollDrafts((drafts) => {
+        let changed = false
+        const next = drafts.map((d) => {
+          const match = returnedPayrolls.find((r) => r.relatedPayroll === d.id)
+          if (!match || d.stage === "Returned") return d
+          changed = true
+          return { ...d, stage: "Returned" as const }
+        })
+        return changed ? next : drafts
+      })
+      setAccountingNotifications((items) => {
+        const additions = returnedPayrolls
+          .filter(
+            (req) =>
+              !items.some((n) => n.id === `CC-RETURN-${req.id}`),
+          )
+          .map((req) => ({
+            id: `CC-RETURN-${req.id}`,
+            title: "Payroll Returned by Cost Center",
+            description: `${req.documentReference} was returned by ${req.costCenterName}.${req.returnInfo?.remarks ? ` Remarks: ${req.returnInfo.remarks}` : ""}`,
+            createdAt: req.returnInfo?.at ?? new Date().toISOString(),
+            read: false,
+            category: "Approval Return",
+            actionLabel: "View Approval Tracking",
+            onAction: () => openApprovalTracking(req.relatedPayroll, "return"),
+          }))
+        return additions.length ? [...additions, ...items] : items
+      })
+    }
+  }, [costCenterRequests])
+
+  // Handoff 8: Budget Document ("Ready for DV") -> Accounting Disbursement Vouchers
+  useEffect(() => {
+    const readyDocs = budgetDocuments.filter((doc) => doc.stage === "Ready for DV")
+    if (!readyDocs.length) return
+    const created: DvRecord[] = []
+    setDvRecords((items) => {
+      const additions = readyDocs
+        .filter((doc) => !items.some((dv) => dv.payrollId === doc.payrollId))
+        .map((doc) => {
+          const matchingPayroll = budgetPayrolls.find(
+            (p) => p.id === doc.payrollId,
+          )
+          const dv = budgetDocToDvRecord(doc, matchingPayroll)
+          created.push(dv)
+          return dv
+        })
+      return additions.length ? [...additions, ...items] : items
+    })
+    if (created.length) {
+      setAccountingNotifications((items) => [
+        ...created
+          .filter((dv) => !items.some((n) => n.id === `DV-READY-${dv.id}`))
+          .map((dv) => ({
+            id: `DV-READY-${dv.id}`,
+            title: "Budget Approved — Ready for DV",
+            description: `${dv.budgetDocument.type} ${dv.budgetDocument.reference ?? ""} for ${dv.payrollId} is fully approved. Disbursement Voucher ${dv.id} is ready for review.`,
+            createdAt: dv.generatedAt ?? new Date().toISOString(),
+            read: false,
+            category: "Disbursement Voucher",
+            actionLabel: "Review DV",
+            onAction: () => openDv(dv.id, "review"),
+          })),
+        ...items,
+      ])
+    }
+  }, [budgetDocuments, budgetPayrolls])
+
   const go = (id: string) => {
     if (role === "HR Office" && id === pageId) setHrNavKey((key) => key + 1)
     if (role === "Accounting" && id === "management") {
@@ -1241,7 +1483,7 @@ export function RolePortal({
       ),
     )
     const resubmittedAt = `${DEMO_TODAY}T09:00:00+08:00`
-    setVerificationSubmissions((items) =>
+    const applyResubmit = (items: VerificationSubmission[]) =>
       items.map((item) => {
         if (item.id !== id || item.status !== "Returned") return item
         return {
@@ -1268,8 +1510,9 @@ export function RolePortal({
               : attachment,
           ),
         }
-      }),
-    )
+      })
+    setVerificationSubmissions(applyResubmit)
+    setSupervisorSubmissions(applyResubmit)
   }
 
   const markNotificationRead = (id: string) => {
@@ -1381,6 +1624,28 @@ export function RolePortal({
         ...items,
       ]
     })
+    setEmployeeNotifications((items) => {
+      const noticeId = `${result.event.id}-EMP-PAYSLIP`
+      if (items.some((item) => item.id === noticeId)) return items
+      return [
+        {
+          id: noticeId,
+          title: "Payroll Released — Payslip Available",
+          message: `Payroll ${result.record.id} (${result.record.period}) has been released by the Cashier Office. Your official payslip is now available in My Payslips.`,
+          date: result.event.releasedAt.slice(0, 10),
+          time: new Date(result.event.releasedAt).toLocaleTimeString("en-PH", {
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+          read: false,
+          icon: "mail",
+          tone: "success",
+          destination: "payslips",
+          actionLabel: "View Payslip",
+        },
+        ...items,
+      ]
+    })
     return {
       ok: true,
       releasedBy: `${result.event.cashierName} · ${result.event.cashierUserId}`,
@@ -1407,7 +1672,7 @@ export function RolePortal({
             />
             <aside
               aria-label="Menu"
-              className="absolute inset-y-0 left-0 w-80 max-w-[88vw] bg-surface flex flex-col pt-[env(safe-area-inset-top)] elevate overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-72 lg:max-w-none lg:border-r lg:border-border"
+              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface flex flex-col pt-[env(safe-area-inset-top)] border-r border-border overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:max-w-none"
             >
               <div className="flex items-center gap-3 h-16 pl-5 pr-4 shrink-0 border-b border-border">
                 <img
@@ -1428,7 +1693,7 @@ export function RolePortal({
                   className="grid gap-1"
                 >
                   {items.map((n) => {
-                    const active = !onAccount && n.id === current.id
+                    const active = n.id === current.id
                     return (
                       <button
                         key={n.id}
@@ -1450,6 +1715,13 @@ export function RolePortal({
                 </nav>
               </div>
               <div className="mt-auto">
+                {onSwitchUser && (
+                  <DevUserSwitcher
+                    currentUsername={user.username}
+                    currentRole={role}
+                    onSwitch={onSwitchUser}
+                  />
+                )}
                 <div className="border-t border-border px-5 py-4">
                   <p className="text-xs uppercase tracking-wider font-semibold text-text-muted">Access Level</p>
                   <p className="mt-1 text-sm font-semibold text-text">{portalName[role]}</p>
@@ -1484,60 +1756,53 @@ export function RolePortal({
               >
                 <Icon name="menu" size={20} />
               </button>
-              <p className="flex-1 min-w-0 text-lg font-semibold truncate">
-                {portalName[role]} portal
+              <p className="flex-1 min-w-0 text-sm sm:text-base font-semibold truncate text-text">
+                {portalName[role]}
+                <span className="hidden sm:inline text-text-muted font-normal">
+                  {" "}
+                  / {onAccount ? "My Account" : current.label}
+                </span>
               </p>
-              {role === "Employee" && (
-                <HeaderNotificationBell
-                  notifications={myNotifications}
-                  onRead={markNotificationRead}
-                  onNavigate={goToSubmission}
-                />
-              )}
-              {role === "Accountant" && (
-                <AccountantHeaderBell
-                  notifications={accountantNotifications.filter(
-                    (item) => item.recipientUsername === user.username,
-                  )}
-                  onOpen={() => go("notifications")}
-                />
-              )}
-              {role === "Immediate Supervisor" && (
-                <SupervisorHeaderBell
-                  notifications={mySupervisorNotifications}
-                  onOpen={() => go("notifications")}
-                />
-              )}
-              {role === "Cost Center Signatory" && (
-                <CostCenterHeaderBell
-                  notifications={costCenterNotifications}
-                  user={user}
-                  onOpen={() => go("notifications")}
-                />
-              )}
-              {role === "Budget Office" && (
-                <BudgetHeaderBell
-                  notifications={budgetNotifications}
-                  onOpen={() => go("notifications")}
-                />
-              )}
-              {role === "Office of the Chancellor" && (
-                <ChancellorHeaderBell
-                  notifications={chancellorNotifications}
-                  onOpen={() => go("notifications")}
-                />
-              )}
-              {role === "Cashier" && (
-                <CashierHeaderBell
-                  notifications={cashierNotifications}
-                  onOpen={() => go("notifications")}
-                />
-              )}
+              {(() => {
+                const unreadCount =
+                  role === "Employee"
+                    ? myNotifications.filter((n) => !n.read).length
+                    : role === "Immediate Supervisor"
+                      ? mySupervisorNotifications.filter((n) => !n.read).length
+                      : role === "HR Office"
+                        ? hrNotifications.filter((n) => !n.read).length
+                        : role === "Accounting"
+                          ? accountingNotifications.filter((n) => !n.read).length
+                          : role === "Accountant"
+                            ? accountantNotifications.filter(
+                                (n) =>
+                                  n.recipientUsername === user.username &&
+                                  !n.read,
+                              ).length
+                            : role === "Cost Center Signatory"
+                              ? costCenterNotifications.filter((n) => !n.read)
+                                  .length
+                              : role === "Budget Office"
+                                ? budgetNotifications.filter((n) => !n.read)
+                                    .length
+                                : role === "Office of the Chancellor"
+                                  ? chancellorNotifications.filter(
+                                      (n) => !n.read,
+                                    ).length
+                                  : cashierNotifications.filter((n) => !n.read)
+                                      .length
+                return (
+                  <PortalHeaderBell
+                    unreadCount={unreadCount}
+                    onOpenAll={() => go("notifications")}
+                  />
+                )
+              })()}
               <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
-              <AccountMenu
+              <PortalAccountMenu
                 user={user}
-                role={role}
-                onGo={() => go("account")}
+                roleLabel={portalName[role]}
+                onMyAccount={() => go("account")}
                 onSignOut={onSignOut}
               />
             </div>
@@ -1545,50 +1810,56 @@ export function RolePortal({
 
           <main
             id="main"
-            className="flex-1 px-3 sm:px-6 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
           >
-            <div className="mx-auto max-w-6xl">
+            <div
+              className={clsx(
+                "mx-auto w-full transition-[max-width] duration-200",
+                menu ? "max-w-6xl" : "max-w-[96rem]",
+              )}
+            >
               {onAccount ? (
                 <div className="grid gap-6">
-                  {role !== "Accountant" &&
-                    role !== "Immediate Supervisor" &&
-                    role !== "Cost Center Signatory" && (
-                      <h1
-                        id="page-title"
-                        tabIndex={-1}
-                        className="text-2xl font-semibold"
-                      >
-                        My Account
-                      </h1>
-                    )}
-                  {role === "Employee" ? (
-                    <EmployeeMyAccount
-                      user={user}
-                      employee={currentHrEmployee}
-                    />
-                  ) : role === "HR Office" ? (
-                    <HrMyAccount user={user} />
-                  ) : role === "Accountant" ? (
-                    <AccountantMyAccount
-                      user={user}
-                      onDashboard={() => go("dashboard")}
-                    />
-                  ) : role === "Immediate Supervisor" ? (
-                    <SupervisorMyAccount
-                      user={user}
-                      onDashboard={() => go("dashboard")}
-                    />
-                  ) : role === "Cost Center Signatory" ? (
-                    <CostCenterMyAccount
-                      user={user}
-                      onDashboard={() => go("dashboard")}
-                    />
-                  ) : (
-                    <MyAccount
-                      key={role}
-                      profile={profileFor(user, portalName[role])}
-                    />
-                  )}
+                  <PortalPageHeader
+                    title="My Account"
+                    subtitle="Manage your personal information, official profile details, and account security."
+                  />
+                  <MyAccount
+                    key={role}
+                    hideHeading
+                    profile={profileFor(user, portalName[role])}
+                    extraInfo={
+                      role === "Employee" && currentHrEmployee
+                        ? [
+                            {
+                              label: "Department / Office",
+                              value: currentHrEmployee.office,
+                            },
+                            {
+                              label: "Classification & Employment",
+                              value: `${currentHrEmployee.classification} · ${currentHrEmployee.employmentType}`,
+                            },
+                            {
+                              label: "Immediate Supervisor",
+                              value: currentHrEmployee.supervisor,
+                            },
+                            {
+                              label: "Position / Title",
+                              value: currentHrEmployee.position,
+                            },
+                          ]
+                        : [
+                            {
+                              label: "Assigned Office / Unit",
+                              value: user.office,
+                            },
+                            {
+                              label: "Account Status",
+                              value: "Active",
+                            },
+                          ]
+                    }
+                  />
                 </div>
               ) : role === "Employee" && current.id === "dashboard" ? (
                 <EmployeeDashboard
@@ -1602,24 +1873,50 @@ export function RolePortal({
                     setResubmitRequestId(id)
                     go("submissions")
                   }}
+                  onStartSubmission={() => {
+                    setOpenNewSubmission(true)
+                    go("submissions")
+                  }}
                 />
               ) : role === "Employee" && current.id === "submissions" ? (
                 <MySubmissions
                   submissions={employeeSubmissions}
                   employee={currentHrEmployee}
                   onResubmit={resubmitSubmission}
-                  onAddSubmission={(submission) =>
+                  onAddSubmission={(submission) => {
                     setEmployeeSubmissions((items) => [submission, ...items])
-                  }
+                    const verSub = submissionToVerification(
+                      submission,
+                      currentHrEmployee,
+                    )
+                    setSupervisorSubmissions((items) => [verSub, ...items])
+                    setSupervisorNotifications((items) => [
+                      {
+                        id: `${submission.id}-SUP-NEW`,
+                        recipientAccountId: user.accountId ?? "DEMO-SUP-001",
+                        recipientUsername: "supervisor.demo",
+                        submissionId: submission.id,
+                        employeeId: verSub.employeeId,
+                        title: "New Employee Submission",
+                        description: `${currentHrEmployee?.name ?? user.name} submitted ${submission.payrollType} (${submission.period}) for Supervisor validation.`,
+                        createdAt: verSub.submittedAt,
+                        read: false,
+                        eventReference: `${submission.id}-SUBMITTED`,
+                      },
+                      ...items,
+                    ])
+                  }}
                   onViewStatus={(id) => {
                     setStatusSubmissionId(id)
                     go("status")
                   }}
                   initialDetailId={detailSubmissionId}
                   initialResubmitId={resubmitRequestId}
+                  initialOpenNew={openNewSubmission}
                   onDetailOpened={() => {
                     setDetailSubmissionId(null)
                     setResubmitRequestId(null)
+                    setOpenNewSubmission(false)
                   }}
                 />
               ) : role === "Employee" && current.id === "status" ? (
@@ -1757,7 +2054,7 @@ export function RolePortal({
                 />
               ) : role === "Budget Office" && current.id === "dashboard" ? (
                 <BudgetDashboard
-                  payrolls={initialBudgetPayrolls}
+                  payrolls={budgetPayrolls}
                   documents={budgetDocuments}
                   costCenterRequests={costCenterRequests}
                   user={user}
@@ -1770,7 +2067,7 @@ export function RolePortal({
               ) : role === "Budget Office" && current.id === "approved" ? (
                 <BudgetApprovedPayrolls
                   key={budgetApprovedTab}
-                  payrolls={initialBudgetPayrolls}
+                  payrolls={budgetPayrolls}
                   documents={budgetDocuments}
                   initialTab={budgetApprovedTab}
                   onPrepare={openBudgetPreparation}
@@ -1779,7 +2076,7 @@ export function RolePortal({
               ) : role === "Budget Office" && current.id === "oras" ? (
                 <BudgetPreparation
                   key={budgetPreparationKey}
-                  payrolls={initialBudgetPayrolls}
+                  payrolls={budgetPayrolls}
                   documents={budgetDocuments}
                   setDocuments={setBudgetDocuments}
                   costCenterRequests={costCenterRequests}
@@ -1799,7 +2096,7 @@ export function RolePortal({
               ) : role === "Budget Office" && current.id === "tracking" ? (
                 <BudgetApprovalTracking
                   key={`${budgetTrackingContext.tab}-${budgetTrackingContext.documentId ?? "none"}`}
-                  payrolls={initialBudgetPayrolls}
+                  payrolls={budgetPayrolls}
                   documents={budgetDocuments}
                   costCenterRequests={costCenterRequests}
                   costCenterHistory={costCenterHistory}
@@ -1811,7 +2108,7 @@ export function RolePortal({
                 <BudgetDocumentHistory
                   key={`${budgetHistoryContext.tab}-${budgetHistoryContext.documentId ?? "none"}`}
                   documents={budgetDocuments}
-                  payrolls={initialBudgetPayrolls}
+                  payrolls={budgetPayrolls}
                   initialTab={budgetHistoryContext.tab}
                   initialDocumentId={budgetHistoryContext.documentId}
                   onEdit={openBudgetPreparation}
@@ -1968,6 +2265,21 @@ export function RolePortal({
                   setTransmittals={setTransmittalRecords}
                   issuedBy={user.name}
                 />
+              ) : role === "HR Office" && current.id === "notifications" ? (
+                <PortalNotificationsPage
+                  subtitle="Supervisor-validated submissions, document verification alerts, and HR transmittal updates."
+                  items={hrNotifications}
+                  onMarkRead={(id) =>
+                    setHrNotifications((items) =>
+                      items.map((n) => (n.id === id ? { ...n, read: true } : n)),
+                    )
+                  }
+                  onMarkAllRead={() =>
+                    setHrNotifications((items) =>
+                      items.map((n) => ({ ...n, read: true })),
+                    )
+                  }
+                />
               ) : role === "Accounting" && current.id === "dashboard" ? (
                 <AccountingDashboard
                   user={user.name}
@@ -2065,6 +2377,21 @@ export function RolePortal({
                   user={user.name}
                   initialTab={accountingImportContext.tab}
                   initialBatchId={accountingImportContext.batchId}
+                />
+              ) : role === "Accounting" && current.id === "notifications" ? (
+                <PortalNotificationsPage
+                  subtitle="HR transmittals, Cost Center payroll decisions, Budget Office readiness, and Disbursement Voucher updates."
+                  items={accountingNotifications}
+                  onMarkRead={(id) =>
+                    setAccountingNotifications((items) =>
+                      items.map((n) => (n.id === id ? { ...n, read: true } : n)),
+                    )
+                  }
+                  onMarkAllRead={() =>
+                    setAccountingNotifications((items) =>
+                      items.map((n) => ({ ...n, read: true })),
+                    )
+                  }
                 />
               ) : (
                 <PlannedModule

@@ -10,10 +10,10 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const styles = {
   primary:
-    'bg-[#facc15] hover:bg-[#eab308] text-slate-900 font-bold h-12 px-6 rounded-xl transition-colors shadow-sm active:translate-y-px',
+    'bg-accent hover:bg-accent-hover text-on-accent font-medium h-10 px-4 rounded-control transition-colors shadow-xs active:translate-y-px',
   secondary:
-    'bg-white text-slate-900 border border-slate-300 hover:bg-slate-50 font-medium h-12 px-6 rounded-xl transition-colors',
-  link: 'text-[#2563eb] hover:underline font-medium px-1 py-1 rounded cursor-pointer',
+    'bg-surface text-text border border-border-strong hover:bg-info-soft font-medium h-10 px-4 rounded-control transition-colors',
+  link: 'text-primary hover:underline font-medium px-1 py-1 rounded-control cursor-pointer',
 }
 
 export function Button({ variant = 'primary', loading, fullWidth, disabled, className, children, ...rest }: Props) {

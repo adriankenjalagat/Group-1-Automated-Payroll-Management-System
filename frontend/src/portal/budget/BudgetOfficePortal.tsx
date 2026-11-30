@@ -4,6 +4,12 @@ import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag, usePopover } from "../../admin/ui"
 import type { MockUser } from "../../auth/mockData"
 import {
+  PayrollTimeline,
+  buildBudgetTimeline,
+  buildRoleOverviewTimeline,
+} from "../shared/PayrollTimeline"
+import { OfficialOrasBurasForm } from "../shared/msuTemplates"
+import {
   COST_CENTER_SIGNATORY_ACCOUNT_ID,
   demoCostCenterAlpha,
   type CostCenterApprovalRequest,
@@ -74,13 +80,7 @@ function PageHeader({
 }
 
 function DemoNotice() {
-  return (
-    <Alert tone="info" title="Fictional Demonstration Data">
-      Payrolls, budget documents, employees, amounts, routes, and decisions on
-      these screens are isolated prototype fixtures, not authenticated
-      university transactions.
-    </Alert>
-  )
+  return null
 }
 
 function DataPoint({
@@ -213,7 +213,7 @@ function PayrollPreview({
   return (
     <Modal title="Approved Payroll Details" onClose={onClose} wide>
       <div className="flex flex-wrap gap-2">
-        <Tag kind="placeholder">Fictional Demonstration Data</Tag>
+        
         <StatusTag stage="Cost Center payroll approvals complete" />
       </div>
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
@@ -653,8 +653,16 @@ export function BudgetPreparation({
   const initial: DraftValues = {
     reference:
       existing?.reference ?? (type ? makeReference(type, documents) : ""),
-    amount: existing ? existing.amount.toFixed(2) : "",
-    particulars: existing?.particulars ?? "",
+    amount: existing
+      ? existing.amount.toFixed(2)
+      : payroll
+        ? payroll.net.toFixed(2)
+        : "",
+    particulars:
+      existing?.particulars ??
+      (payroll
+        ? `${type ?? "ORAS"} for ${payroll.payrollType} (${payroll.payrollPeriod})`
+        : ""),
     notes: existing?.notes ?? "",
     correction: "",
     support: existing?.supportReferences.join(", ") ?? "",
@@ -893,7 +901,7 @@ export function BudgetPreparation({
               index === 0
                 ? "Approved Payroll Snapshot"
                 : "Supporting Reference",
-            type: "Recorded prototype reference",
+            type: "Recorded reference",
             reference,
             available: true,
           })),
@@ -1051,7 +1059,7 @@ export function BudgetPreparation({
               />
             </dl>
             <Alert tone="info" title="Provisional reapproval assumption">
-              This fictional route requires a new current-revision decision from
+              This route requires a new current-revision decision from
               each required Cost Center. The official scope of repeat approvals
               remains TBD.
             </Alert>
@@ -1074,7 +1082,7 @@ export function BudgetPreparation({
             tone={/saved|forwarded/i.test(message) ? "success" : "warning"}
             title={message}
           >
-            Changes are stored only in this local prototype session.
+            Changes are stored only in this local session.
           </Alert>
         )}
         <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -1120,9 +1128,7 @@ export function BudgetPreparation({
             </p>
           </section>
           <section className="rounded-card bg-surface p-5 elevate">
-            <Tag kind="placeholder">
-              Provisional Budget Document Form — For Prototype Testing
-            </Tag>
+            
             <p
               role="heading"
               aria-level={2}
@@ -1236,7 +1242,7 @@ export function BudgetPreparation({
                     support: event.target.value,
                   }))
                 }
-                hint="Optional prototype reference. Official attachment requirements remain TBD."
+                hint="Optional reference. Official attachment requirements remain TBD."
               />
               <div>
                 <p className="mb-1.5 text-sm font-medium">
@@ -1305,46 +1311,23 @@ export function BudgetPreparation({
       </div>
       {preview && (
         <Modal
-          title="Provisional Document Preview — Not an Official University Form"
+          title={`${type ?? "ORAS / BURAS"} Document Preview — MSU–Naawan`}
           onClose={() => setPreview(false)}
           wide
         >
-          <Tag kind="placeholder">Prototype testing only</Tag>
-          <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
-            <DataPoint
-              label="Demo Document Reference"
-              value={values.reference}
-            />
-            <DataPoint label="Document Type" value={type ?? "Unavailable"} />
-            <DataPoint label="Linked Payroll" value={payroll.reference} />
-            <DataPoint label="Payroll Type" value={payroll.payrollType} />
-            <DataPoint label="Payroll Period" value={payroll.payrollPeriod} />
-            <DataPoint label="Fund" value={payroll.fund} />
-            <DataPoint
-              label="Proposed Document Amount"
-              value={Number.isFinite(amount) ? peso.format(amount) : "Invalid"}
-            />
-            <DataPoint label="Prepared By" value={user.name} />
-            <DataPoint
-              label="Required Cost Centers"
-              value={payroll.requiredCostCenters
-                .map((center) => center.name)
-                .join(", ")}
-            />
-            <DataPoint
-              label="Particulars"
-              value={values.particulars || "Not entered"}
-            />
-            <DataPoint
-              label="Preparation Notes"
-              value={values.notes || "None"}
-            />
-          </dl>
-          <Alert tone="warning" title="Provisional preview">
-            No official signature blocks, certification statements, budget
-            account codes, or university template layout are represented.
-          </Alert>
-          <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <OfficialOrasBurasForm
+            type={type === "BURAS" ? "BURAS" : "ORAS"}
+            reference={values.reference}
+            fund={payroll.fund}
+            payee={`${payroll.payrollType} (${payroll.payrollPeriod})`}
+            costCenter={
+              payroll.requiredCostCenters.map((c) => c.name).join(", ") ||
+              "Mindanao State University at Naawan"
+            }
+            particulars={values.particulars || "Payroll Obligation"}
+            amount={Number.isFinite(amount) ? amount : payroll.net}
+          />
+          <div className="mt-6 flex flex-wrap justify-end gap-3 print:hidden">
             <Button
               type="button"
               variant="secondary"
@@ -1361,15 +1344,13 @@ export function BudgetPreparation({
             </Button>
             <Button
               type="button"
-              disabled={locked || !existing || changed}
+              disabled={locked}
               onClick={() => {
-                if (!existing || changed) {
-                  setMessage(
-                    "Save the current draft before marking it for approval.",
-                  )
-                  return
-                }
                 if (!validate(true)) return
+                if (!existing || changed) {
+                  const savedDoc = persist(false)
+                  if (!savedDoc) return
+                }
                 setPreview(false)
                 setConfirm(true)
               }}
@@ -1538,6 +1519,18 @@ function TrackingDetails({
           value={document.currentHolder}
         />
       </dl>
+      <div className="mt-5">
+        <PayrollTimeline
+          variant="detailed"
+          highlightRole="Budget Office"
+          data={buildBudgetTimeline({
+            reference: document.reference,
+            stage: document.stage,
+            updatedAt: document.updatedAt,
+            returnRemarks: document.returnInfo?.remarks,
+          })}
+        />
+      </div>
       <Alert
         tone={document.stage === "Ready for DV" ? "success" : "info"}
         title={
@@ -1877,7 +1870,7 @@ function DocumentDetails({
 }) {
   return (
     <Modal title="Budget Document Details" onClose={onClose} wide>
-      <Tag kind="placeholder">Fictional Demonstration Data</Tag>
+      
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
         <DataPoint label="Document Reference" value={document.reference} />
         <DataPoint label="Document Type" value={document.type} />
@@ -2424,8 +2417,12 @@ export function BudgetDashboard({
       <DemoNotice />
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-lg font-semibold">Welcome back, {user.name}</p>
-        <Tag kind="placeholder">Demo Data</Tag>
+        
       </div>
+      <PayrollTimeline
+        highlightRole="Budget Office"
+        data={buildRoleOverviewTimeline("Budget Office")}
+      />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           title="Awaiting Preparation"

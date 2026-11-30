@@ -5,6 +5,12 @@ import { Modal, SelectField, Tag } from "../../admin/ui"
 import { MyAccount, profileFor } from "../../account/MyAccount"
 import type { MockUser } from "../../auth/mockData"
 import {
+  PayrollTimeline,
+  buildDvTimeline,
+  buildRoleOverviewTimeline,
+} from "../shared/PayrollTimeline"
+import { OfficialDisbursementVoucherForm } from "../shared/msuTemplates"
+import {
   type AccountantDecisionEvent,
   type DvRecord,
   type SupportingDocument,
@@ -222,7 +228,7 @@ function DocumentPreview({
 }) {
   return (
     <Modal title="Supporting Document Reference" onClose={onClose}>
-      <Tag kind="placeholder">Read-only demonstration reference</Tag>
+      
       <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
         <DataPoint label="Document Name" value={document.name} />
         <DataPoint
@@ -249,7 +255,7 @@ function DocumentPreview({
         />
       </dl>
       <Alert tone="info" title="Reference only">
-        No original signed PDF is stored in this prototype. Original paper
+        No original signed PDF is stored in the system. Original paper
         documents remain the official records, where required by the documented
         university procedure.
       </Alert>
@@ -351,6 +357,7 @@ function DvDetail({
     )
   const [document, setDocument] = useState<SupportingDocument | null>(null)
   const [approveOpen, setApproveOpen] = useState(false)
+  const [officialDvOpen, setOfficialDvOpen] = useState(false)
   const [approvalRemarks, setApprovalRemarks] = useState("")
   const [returnOpen, setReturnOpen] = useState(false)
   const [returnStep, setReturnStep] = useState<"edit" | "confirm">("edit")
@@ -438,6 +445,7 @@ function DvDetail({
           ...item,
           stage: "Awaiting Chancellor Review",
           currentHolder: "Office of the Chancellor",
+          receivedByChancellorAt: at,
           accountantDecisions: [...decisionsFor(item), decision],
           events: [
             ...item.events,
@@ -562,7 +570,7 @@ function DvDetail({
           approval information.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Tag kind="placeholder">Fictional Workflow Demonstration</Tag>
+          
           <Tag kind={pending ? "simulated" : "placeholder"}>
             {pending ? "Active Accountant Review" : "Read-only Record"}
           </Tag>
@@ -689,7 +697,7 @@ function DvDetail({
           <section className="mt-5">
             <SectionHeader
               title="Related Payroll Summary"
-              description="Stored fictional approved-payroll snapshot; no computation occurs in this portal."
+              description="Stored approved-payroll snapshot; no computation occurs in this portal."
             />
             <dl className="mt-4 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
               <DataPoint label="Payroll Reference" value={record.payrollId} />
@@ -907,7 +915,14 @@ function DvDetail({
                 </Alert>
               </div>
             )}
-            <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-5 flex flex-wrap flex-col gap-3 sm:flex-row">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setOfficialDvOpen(true)}
+              >
+                Official DV Form (Appendix 32)
+              </Button>
               <Button
                 type="button"
                 disabled={!canApprove}
@@ -967,6 +982,37 @@ function DvDetail({
         />
       )}
 
+      {officialDvOpen && (
+        <Modal
+          title={`Disbursement Voucher — ${record.id}`}
+          onClose={() => setOfficialDvOpen(false)}
+          wide
+        >
+          <OfficialDisbursementVoucherForm
+            dvNo={record.id}
+            date={record.generatedAt}
+            fund={record.fund}
+            payee={`${record.payrollTypeName} (${record.payrollSnapshot.includedEmployeeCount} employee${record.payrollSnapshot.includedEmployeeCount === 1 ? "" : "s"})`}
+            orsBursNo={record.budgetDocument.reference}
+            particulars={`Payment of ${record.payrollTypeName} for ${record.period}`}
+            responsibilityCenter={
+              record.payrollSnapshot.costCenters.join(", ") || "MSU–Naawan"
+            }
+            amount={record.amount ?? record.payrollSnapshot.netPay}
+            journalEntries={record.journalEntries}
+            adaNo={record.downstreamBundle?.adaAdcaReference}
+          />
+          <div className="mt-5 flex justify-end print:hidden">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setOfficialDvOpen(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </Modal>
+      )}
       {approveOpen && (
         <Modal
           title="Approve Disbursement Voucher?"
@@ -1143,8 +1189,8 @@ function DvDetail({
         >
           <Alert tone="success" title="Decision recorded">
             {success.action === "Approved"
-              ? "The Accountant approval has been recorded in this demonstration. The voucher is now awaiting the Office of the Chancellor's review."
-              : "The return has been recorded in this demonstration. The voucher is now assigned to the Accounting Section for review."}
+              ? "The Accountant approval has been recorded in the system. The voucher is now awaiting the Office of the Chancellor's review."
+              : "The return has been recorded in the system. The voucher is now assigned to the Accounting Section for review."}
           </Alert>
           <p className="mt-4 text-xs text-text-muted">
             No actual electronic delivery to a university office occurred.
@@ -1244,6 +1290,19 @@ export function AccountantDvReview({
           Only checked Disbursement Vouchers forwarded to the Accountant are
           eligible for review.
         </Alert>
+        {selected && (
+          <PayrollTimeline
+            highlightRole="Accountant"
+            data={buildDvTimeline({
+              reference: selected.id,
+              stage: selected.stage,
+              releaseStatus: selected.releaseStatus,
+              preparedAt: selected.generatedAt,
+              forwardedAt: selected.forwardedAt,
+              returnRemarks: selected.returnInfo?.remarks,
+            })}
+          />
+        )}
         <div
           role="tablist"
           aria-label="Accountant DV review sections"
@@ -1903,6 +1962,10 @@ export function AccountantDashboard({
         />
         <p className="mt-5 text-lg font-semibold">Welcome back, {user.name}</p>
       </div>
+      <PayrollTimeline
+        highlightRole="Accountant"
+        data={buildRoleOverviewTimeline("Accountant")}
+      />
       <Alert tone="info" title="Accountant responsibility">
         This portal supports DV review decisions only. It does not create or
         compute payroll, prepare budget documents, approve as Chancellor, or
@@ -2071,7 +2134,7 @@ export function AccountantMyAccount({
       <section className="rounded-card bg-surface p-5 elevate sm:p-6">
         <SectionHeader
           title="Account Information"
-          description="Current fictional Accountant account and read-only access assignment."
+          description="Current Accountant account and read-only access assignment."
         />
         <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2 lg:grid-cols-3">
           <DataPoint label="Full Name" value={profile.name} />
@@ -2083,7 +2146,7 @@ export function AccountantMyAccount({
         </dl>
       </section>
       <MyAccount profile={profile} />
-      <Alert tone="info" title="Prototype account security">
+      <Alert tone="info" title="account security">
         Role and approval-route permissions are read-only. Password changes use
         the existing local demonstration behavior and are not persisted by a
         production authentication backend.

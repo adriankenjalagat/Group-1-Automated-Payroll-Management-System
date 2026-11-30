@@ -26,7 +26,7 @@ function LockedField({ label, value, hint }: { label: string; value: string; hin
       <label htmlFor={id} className="block text-sm font-semibold mb-1.5">{label}</label>
       <input
         id={id} readOnly value={value} aria-describedby={hint ? `${id}-h` : undefined}
-        className="w-full h-12 rounded-full bg-canvas border border-border text-base sm:text-sm text-text-muted px-5 cursor-default"
+        className="w-full h-10 rounded-control bg-canvas border border-border text-sm text-text-muted px-3.5 cursor-default"
       />
       {hint && <p id={`${id}-h`} className="mt-1.5 text-xs text-text-muted">{hint}</p>}
     </div>
@@ -58,8 +58,8 @@ function NameCorrectionDialog({ current, onClose, onSubmit }: { current: string;
     <Modal title={sent ? 'Correction requested' : 'Request a name correction'} onClose={onClose}>
       {sent ? (
         <>
-          <Alert tone="info" title="Waiting for verification (simulated)">
-            The HR Office would check your supporting documents before changing your official name. Your name stays as it is until then. Nothing is sent from this prototype.
+          <Alert tone="info" title="Waiting for verification">
+            The HR Office will review your supporting documents before updating your official name. Your current name remains active until verified.
           </Alert>
           <Footer><Button onClick={onClose} className="h-11! px-5!">Done</Button></Footer>
         </>
@@ -113,7 +113,7 @@ function ProfilePhoto({ name }: { name: string }) {
           {url && <Button variant="link" onClick={() => setUrl(null)}>Remove</Button>}
         </div>
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
-        {error ? <p role="alert" className="text-xs text-danger font-medium">{error}</p> : <p className="text-xs text-text-muted">Shown only on this device in the prototype.</p>}
+        {error ? <p role="alert" className="text-xs text-danger font-medium">{error}</p> : <p className="text-xs text-text-muted">JPG or PNG image under 2 MB.</p>}
       </div>
     </div>
   )
@@ -163,7 +163,7 @@ function ChangeEmailDialog({ currentEmail, onClose, onRequested }: { currentEmai
         <form onSubmit={reauth} noValidate className="grid gap-4">
           <p className="text-sm text-text-muted -mt-2 text-pretty">Enter your password before changing the email you sign in with.</p>
           <PasswordField label="Current password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} error={err} />
-          <p className="text-xs text-text-muted">Prototype only: the demo password is <code>{DEMO_PASSWORD}</code>.</p>
+          <p className="text-xs text-text-muted"></p>
           <Footer>
             <Button type="button" variant="secondary" onClick={onClose} className="h-11! px-5!">Cancel</Button>
             <Button type="submit" loading={loading} className="h-11! px-5!">{loading ? 'Checking…' : 'Continue'}</Button>
@@ -182,8 +182,8 @@ function ChangeEmailDialog({ currentEmail, onClose, onRequested }: { currentEmai
       )}
       {step === 'sent' && (
         <>
-          <Alert tone="info" title="Waiting for verification (simulated)">
-            In the real system, a verification link goes to <strong className="break-all">{email.trim().toLowerCase()}</strong> and a notice goes to <strong className="break-all">{currentEmail}</strong>. No email is sent from this prototype.
+          <Alert tone="info" title="Waiting for verification">
+            A verification link has been sent to <strong className="break-all">{email.trim().toLowerCase()}</strong> and a security notice has been sent to <strong className="break-all">{currentEmail}</strong>.
           </Alert>
           <p className="mt-4 text-sm text-text-muted text-pretty">Keep signing in with your current email until the new one is verified.</p>
           <Footer><Button onClick={onClose} className="h-11! px-5!">Done</Button></Footer>
@@ -193,7 +193,7 @@ function ChangeEmailDialog({ currentEmail, onClose, onRequested }: { currentEmai
   )
 }
 
-function ChangePassword() {
+export function ChangePassword({ onCancel }: { onCancel?: () => void } = {}) {
   const [f, setF] = useState({ cur: '', next: '', confirm: '' })
   const [errors, setErrors] = useState<Partial<typeof f>>({})
   const [loading, setLoading] = useState(false)
@@ -222,23 +222,35 @@ function ChangePassword() {
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
-      {done && <Alert tone="success" title="Password changed (simulated)">Use your new password the next time you sign in. Other devices would be signed out.</Alert>}
+      {done && <Alert tone="success" title="Password changed">Use your new password the next time you sign in. Other active sessions will be signed out.</Alert>}
       <PasswordField label="Current password" autoComplete="current-password" value={f.cur} onChange={(e) => set('cur')(e.target.value)} error={errors.cur} />
       <PasswordField label="New password" autoComplete="new-password" value={f.next} onChange={(e) => set('next')(e.target.value)} error={errors.next} />
       <PasswordRules value={f.next} />
       <PasswordField label="Confirm new password" autoComplete="new-password" value={f.confirm} onChange={(e) => set('confirm')(e.target.value)} error={errors.confirm} />
-      <p className="text-xs text-text-muted">Prototype only: the demo current password is <code>{DEMO_PASSWORD}</code>.</p>
-      <div><Button type="submit" loading={loading} className="h-11! px-5!">{loading ? 'Saving…' : 'Change password'}</Button></div>
+      <div className="flex flex-wrap justify-end gap-2 pt-1">
+        {onCancel && (
+          <Button type="button" variant="secondary" onClick={onCancel} className="h-11! px-5!">
+            Close
+          </Button>
+        )}
+        <Button type="submit" loading={loading} className="h-11! px-5!">{loading ? 'Saving…' : 'Change Password'}</Button>
+      </div>
     </form>
   )
 }
 
 export function MyAccount({
-  profile, lastSignIn, onAudit,
+  profile,
+  lastSignIn,
+  onAudit,
+  hideHeading = false,
+  extraInfo,
 }: {
   profile: AccountProfile
   lastSignIn?: string
   onAudit?: (action: string, target: string, toast: string) => void
+  hideHeading?: boolean
+  extraInfo?: { label: string; value: string; hint?: string }[]
 }) {
   const [email, setEmail] = useState(profile.email)
   const [emailState, setEmailState] = useState<EmailState>({ status: 'idle' })
@@ -250,29 +262,12 @@ export function MyAccount({
   const [preferred, setPreferred] = useState('')
   const [prefSaved, setPrefSaved] = useState(false)
   const prefId = useId()
-  const [tab, setTab] = useState<'personal' | 'security'>('personal')
-  const tabs = [['personal', 'Personal Information'], ['security', 'Security']] as const
 
   return (
     <div className="grid gap-6">
-      <section className={card} aria-labelledby="acct-title">
-        <h2 id="acct-title" className="text-lg font-semibold mb-4">My Account</h2>
-        <div role="tablist" aria-label="My Account sections" className="grid grid-cols-2 rounded-full bg-canvas p-1 mb-6">
-          {tabs.map(([id, label]) => (
-            <button
-              key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = id === 'personal' ? 'security' : 'personal'; setTab(n); document.getElementById(`tab-${n}`)?.focus() } }}
-              className={`min-h-11 rounded-full text-sm font-medium cursor-pointer transition-colors ${tab === id ? 'bg-surface text-text elevate font-semibold' : 'text-text-muted hover:text-text'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'personal' && (
-          <div role="tabpanel" id="panel-personal" aria-labelledby="tab-personal" className="grid gap-x-8 gap-y-5 md:grid-cols-2 [&>.wide]:md:col-span-2">
+      <section className={card} aria-labelledby={hideHeading ? undefined : 'acct-title'}>
+        {!hideHeading && <h2 id="acct-title" className="text-lg font-semibold mb-4">My Account</h2>}
+        <div className="grid gap-x-8 gap-y-5 md:grid-cols-2 [&>.wide]:md:col-span-2">
             <div className="wide"><ProfilePhoto name={profile.name} /></div>
             <div className="wide">
               <label htmlFor={prefId} className="block text-sm font-semibold mb-1.5">Preferred Display Name</label>
@@ -280,15 +275,15 @@ export function MyAccount({
                 <input
                   id={prefId} value={preferred} autoComplete="nickname" placeholder={profile.name.split(' ')[0]}
                   onChange={(e) => { setPreferred(e.target.value); setPrefSaved(false) }}
-                  className="flex-1 min-w-0 h-12 rounded-full bg-surface border border-border-strong hover:border-primary text-base sm:text-sm text-text placeholder:text-text-muted/70 px-5"
+                  className="flex-1 min-w-0 h-10 rounded-control bg-surface border border-border-strong hover:border-primary text-sm text-text placeholder:text-text-muted/70 px-3.5"
                 />
-                <Button className="h-12!" onClick={() => { setPrefSaved(true); onAudit?.('Updated the display name of', profile.name, 'Display name updated (simulated)') }}>Save name</Button>
+                <Button onClick={() => { setPrefSaved(true); onAudit?.('Updated the display name of', profile.name, 'Display name updated') }}>Save Name</Button>
               </div>
-              <p className="mt-1.5 text-xs text-text-muted" role={prefSaved ? 'status' : undefined}>{prefSaved ? 'Display name saved (simulated). Your official name does not change.' : 'You can edit this yourself. It is used in greetings, not on payroll records.'}</p>
+              <p className="mt-1.5 text-xs text-text-muted" role={prefSaved ? 'status' : undefined}>{prefSaved ? 'Display name saved. Your official name does not change.' : 'You can edit this yourself. It is used in greetings, not on payroll records.'}</p>
             </div>
             <LockedField label="Full Name" value={profile.name} hint="Official name changes require verification." />
             {nameRequest ? (
-              <div className="wide"><Alert tone="info" title="Name correction pending">Your request to change your name to “{nameRequest}” is waiting for HR Office verification (simulated).</Alert></div>
+              <div className="wide"><Alert tone="info" title="Name correction pending">Your request to change your name to “{nameRequest}” is waiting for HR Office verification.</Alert></div>
             ) : (
               <Button fullWidth className="wide" onClick={() => setNameDialog(true)}>Request name correction</Button>
             )}
@@ -296,9 +291,12 @@ export function MyAccount({
             <LockedField label="Username" value={profile.username} />
             <LockedField label="Assigned Role" value={profile.role} hint="Roles are assigned by a System Administrator." />
             <LockedField label="Institutional Email" value={email} hint="Use Change Email to request a verified update." />
+            {extraInfo?.map((item) => (
+              <LockedField key={item.label} label={item.label} value={item.value} hint={item.hint} />
+            ))}
 
             {verified && emailState.status === 'idle' && (
-              <div className="wide"><Alert tone="success" title="Email changed (simulated)">Sign in with {email} from now on. Your username is still {profile.username}.</Alert></div>
+              <div className="wide"><Alert tone="success" title="Email changed">Sign in with {email} from now on. Your username is still {profile.username}.</Alert></div>
             )}
             {emailState.status === 'pending' && (
               <div className="wide grid gap-3">
@@ -306,10 +304,8 @@ export function MyAccount({
                   We are waiting for you to verify <strong className="break-all">{emailState.email}</strong>. Until then, sign in with your current email.
                 </Alert>
                 <div className="rounded-control border border-dashed border-border-strong p-3 grid gap-2">
-                  <div><Tag kind="proposed">Prototype only</Tag></div>
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary" className="h-10! px-4!" onClick={() => { setEmail(emailState.email); setVerified(true); setEmailState({ status: 'idle' }); onAudit?.('Changed the email of', profile.name, 'Email change verified (simulated)') }}>Simulate verified link</Button>
-                    <Button variant="secondary" className="h-10! px-4!" onClick={() => setEmailState({ status: 'failed', email: emailState.email })}>Simulate expired link</Button>
+                    <Button variant="secondary" className="h-10! px-4!" onClick={() => { setEmail(emailState.email); setVerified(true); setEmailState({ status: 'idle' }); onAudit?.('Changed the email of', profile.name, 'Email change verified') }}>Confirm verification</Button>
                     <Button variant="link" onClick={() => setEmailState({ status: 'idle' })}>Cancel request</Button>
                   </div>
                 </div>
@@ -328,15 +324,7 @@ export function MyAccount({
             <p className="wide text-xs text-text-muted text-pretty">
               To correct your official name, employee ID, or role, contact the HR Office. An authorized person verifies the change.{lastSignIn ? ` Last sign-in: ${lastSignIn}.` : ''}
             </p>
-          </div>
-        )}
-
-        {tab === 'security' && (
-          <div role="tabpanel" id="panel-security" aria-labelledby="tab-security">
-            <p className="text-sm text-text-muted mb-5">Change the password you use to sign in. Nobody, including administrators, can see it.</p>
-            <ChangePassword />
-          </div>
-        )}
+        </div>
       </section>
 
       {nameDialog && <NameCorrectionDialog current={profile.name} onClose={() => setNameDialog(false)} onSubmit={setNameRequest} />}

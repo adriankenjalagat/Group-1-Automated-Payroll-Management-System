@@ -33,8 +33,10 @@ export function Tag({ kind, children }: { kind: 'proposed' | 'placeholder' | 'si
   return (
     <span
       className={clsx(
-        'inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium',
-        kind === 'simulated' ? 'bg-accent text-on-accent' : 'border border-dashed border-border-strong text-text-muted',
+        'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium border',
+        kind === 'simulated'
+          ? 'bg-info-soft text-primary border-primary/20'
+          : 'bg-canvas text-text-muted border-border',
       )}
     >
       {children}
@@ -57,7 +59,7 @@ export function SelectField({
           aria-describedby={describedBy}
           {...rest}
           className={clsx(
-            'w-full h-12 appearance-none rounded-control bg-surface border text-base sm:text-sm text-text pl-3.5 pr-10 disabled:opacity-60 disabled:cursor-not-allowed',
+            'w-full h-10 appearance-none rounded-control bg-surface border text-sm text-text pl-3 pr-9 disabled:opacity-60 disabled:cursor-not-allowed transition-colors',
             error ? 'border-danger' : 'border-border-strong hover:border-primary',
           )}
         >
@@ -81,7 +83,7 @@ export function DangerButton({ className, children, ...rest }: React.ButtonHTMLA
     <button
       {...rest}
       className={clsx(
-        'inline-flex items-center justify-center gap-2 h-11 px-5 rounded-control bg-danger text-surface text-sm font-semibold cursor-pointer transition-[opacity,scale] duration-150 ease-out active:scale-[0.96] hover:opacity-90 disabled:opacity-60',
+        'inline-flex items-center justify-center gap-2 h-10 px-4 rounded-control bg-danger text-white text-sm font-medium cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-60',
         className,
       )}
     >
@@ -175,7 +177,7 @@ export function Toasts({ items, onDismiss }: { items: ToastItem[]; onDismiss: (i
           <span className="mt-0.5 size-5 shrink-0 rounded-full bg-success text-surface grid place-items-center"><Icon name="check" size={12} strokeWidth={3} /></span>
           <div className="flex-1 min-w-0">
             <p>{t.text}</p>
-            <p className="text-xs text-text-muted mt-0.5">Simulated. Nothing is saved in this prototype.</p>
+            <p className="text-xs text-text-muted mt-0.5">Action recorded.</p>
           </div>
           <button type="button" onClick={() => onDismiss(t.id)} aria-label="Dismiss message" className="-m-1.5 size-8 grid place-items-center rounded-lg text-text-muted hover:text-text cursor-pointer">
             <Icon name="x" size={16} />

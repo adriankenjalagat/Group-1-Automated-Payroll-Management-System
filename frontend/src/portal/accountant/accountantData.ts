@@ -18,7 +18,7 @@ export const initialAccountantNotifications: AccountantNotification[] = [
     relatedPayrollId: "DEMO-PAY-APPROVAL-A01",
     title: "New DV for Review",
     description:
-      "A checked fictional Disbursement Voucher was forwarded by Accounting for Accountant review.",
+      "A checked Disbursement Voucher was forwarded by Accounting for Accountant review.",
     createdAt: "2026-11-10T14:15:00+08:00",
     read: false,
     eventReference: "DEMO-DV-2026-A01-FORWARDED",
@@ -30,7 +30,7 @@ export const initialAccountantNotifications: AccountantNotification[] = [
     relatedPayrollId: "DEMO-PAY-APPROVAL-A02",
     title: "New DV for Review",
     description:
-      "A second checked fictional Disbursement Voucher was forwarded for an isolated return-workflow test.",
+      "A second checked Disbursement Voucher was forwarded for an isolated return-workflow test.",
     createdAt: "2026-11-11T09:15:00+08:00",
     read: false,
     eventReference: "DEMO-DV-2026-A02-FORWARDED",

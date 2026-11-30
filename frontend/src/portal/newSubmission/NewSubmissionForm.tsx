@@ -348,12 +348,12 @@ export function NewSubmissionForm({
       <div className="grid gap-7 font-sans">
         {header}
         <section className="rounded-card bg-surface p-5 elevate sm:p-8">
-          <Tag kind="simulated">Demonstration only</Tag>
-          <p ref={stepTitle} tabIndex={-1} role="heading" aria-level={2} className="mt-4 text-xl font-semibold leading-snug">{resubmit ? 'Prototype resubmission recorded' : 'Prototype submission recorded'}</p>
+          
+          <p ref={stepTitle} tabIndex={-1} role="heading" aria-level={2} className="mt-4 text-xl font-semibold leading-snug">{resubmit ? 'resubmission recorded' : 'submission recorded'}</p>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
             {resubmit
-              ? <>Your existing submission was updated with the status <span className="font-semibold text-text">Submitted</span>. The returned version and its remarks are kept in the history. It is a prototype record only.</>
-              : <>This sample submission was added to your My Submissions list with the status <span className="font-semibold text-text">Submitted</span>. It is a prototype record only.</>}
+              ? <>Your existing submission was updated with the status <span className="font-semibold text-text">Submitted</span>. The returned version and its remarks are kept in the history. It is a record only.</>
+              : <>This sample submission was added to your My Submissions list with the status <span className="font-semibold text-text">Submitted</span>. It is a record only.</>}
           </p>
           <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-3">
             <Summary label="Submission ID" value={done.id} />
@@ -421,7 +421,6 @@ export function NewSubmissionForm({
             <Section
               title="Employee Information"
               detail="These details come from your HR-maintained record and cannot be changed here."
-              aside={<Tag kind="placeholder">Fictional prototype profile</Tag>}
             >
               <dl className="grid gap-4 sm:grid-cols-2">
                 <ReadOnlyField label="Employee Name" value={record.name} />
@@ -495,7 +494,7 @@ export function NewSubmissionForm({
                       </dl>
                     )}
                     <p className="mt-3 text-xs leading-relaxed text-text-muted">
-                      Fictional configured schedule that you cannot change. Availability is shown against the prototype date ({formatScheduleDate(DEMO_TODAY)}) and is not a submission status.
+                      configured schedule that you cannot change. Availability is shown against the date ({formatScheduleDate(DEMO_TODAY)}) and is not a submission status.
                     </p>
                   </div>
                 )}
@@ -524,7 +523,7 @@ export function NewSubmissionForm({
                 </div>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-text-muted">
-                Accepted file types and the maximum file size will be confirmed by the authorized office, so none are enforced yet. Files stay in your browser for this prototype and are not uploaded anywhere.
+                Accepted file types and the maximum file size will be confirmed by the authorized office, so none are enforced yet. Files stay in your browser for this record and are not uploaded anywhere.
               </p>
             </Section>
 
@@ -713,7 +712,7 @@ export function NewSubmissionForm({
               ? `Your corrected documents will be added as a new version of this ${draft.period} submission. The returned version and its remarks are kept.`
               : `You are submitting ${selectedCount} document${selectedCount === 1 ? '' : 's'} for ${draft.period} under ${config?.name}. You cannot submit this payroll period again afterwards.`}
           </p>
-          <p className="mt-3 text-xs leading-relaxed text-text-muted">Prototype only: nothing is uploaded or sent to any office.</p>
+          <p className="mt-3 text-xs leading-relaxed text-text-muted">only: nothing is uploaded or sent to any office.</p>
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" onClick={() => setConfirming(false)} className="h-11! px-5!">Review again</Button>
             <Button type="button" onClick={submit} className="h-11! px-5!">{resubmit ? 'Confirm and resubmit' : 'Confirm and submit'}</Button>

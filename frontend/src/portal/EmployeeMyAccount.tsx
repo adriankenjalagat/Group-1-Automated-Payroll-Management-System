@@ -54,7 +54,7 @@ function ChangePassword() {
     if (Object.keys(next).length === 0) setConfirming(true)
   }
 
-  // Prototype only: nothing is checked, sent, or stored. Typed values are cleared as soon as the demo completes.
+  // only: nothing is checked, sent, or stored. Typed values are cleared as soon as the demo completes.
   async function apply() {
     setSaving(true)
     await wait(800)
@@ -83,7 +83,7 @@ function ChangePassword() {
       {confirming && (
         <Modal title="Change your password?" onClose={() => { if (!saving) setConfirming(false) }}>
           <p className="text-sm text-text-muted text-pretty">
-            In the live system, you would use the new password the next time you sign in. This prototype does not change any password.
+            In the live system, you would use the new password the next time you sign in. 
           </p>
           <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
             <Button type="button" variant="secondary" disabled={saving} onClick={() => setConfirming(false)} className="h-11! px-5!">Cancel</Button>
