@@ -45,6 +45,8 @@ export type DirectoryUser = {
   role: SystemRole
   status: DirectoryStatus
   employeeId: string | null
+  bankAccountNumber?: string
+  payrollTypeIds?: string[]
   simulated?: boolean
 }
 
@@ -214,6 +216,18 @@ function UserDetails({ user, onClose }: { user: DirectoryUser; onClose: () => vo
           <DataPoint label="Full Name" value={user.name} />
           <DataPoint label="Username" value={user.username} />
           <DataPoint label="System Role" value={user.role} />
+          <DataPoint label="LandBank Account" value={user.bankAccountNumber || 'Not registered'} muted={!user.bankAccountNumber} />
+          <DataPoint
+            label="Assigned Payroll Types"
+            value={
+              user.payrollTypeIds && user.payrollTypeIds.length > 0
+                ? user.payrollTypeIds
+                    .map((id) => payrollConfigurationRefs.find((pt) => pt.id === id)?.name ?? id)
+                    .join(', ')
+                : 'Default / Not specified'
+            }
+            muted={!user.payrollTypeIds || user.payrollTypeIds.length === 0}
+          />
           <div>
             <dt className="text-xs font-medium text-text-muted">Account Status</dt>
             <dd className="mt-1"><StatusBadge status={user.status} /></dd>
@@ -240,9 +254,18 @@ type Draft = {
   username: string
   role: SystemRole | ''
   employeeId: string
-  payrollTypeId: string
+  payrollTypeIds: string[]
+  bankAccountNumber: string
 }
 type EditorMode = { kind: 'add' } | { kind: 'edit'; userId: string }
+
+function isValidLandBankInput(raw: string): boolean {
+  const clean = raw.replace(/[\s-]/g, '').trim()
+  if (!/^\d{10,16}$/.test(clean)) return false
+  if (/^(\d)\1+$/.test(clean)) return false
+  if (clean === '1234567890' || clean === '0123456789' || clean === '9876543210') return false
+  return true
+}
 
 function UserEditor({
   mode,
@@ -253,7 +276,7 @@ function UserEditor({
   mode: EditorMode
   directory: DirectoryUser[]
   onClose: () => void
-  onSave: (draft: Draft) => void
+  onSave: (draft: Draft) => Promise<void> | void
 }) {
   const existing = mode.kind === 'edit' ? directory.find((user) => user.userId === mode.userId) : undefined
   const existingParts = (existing?.name ?? '').trim().split(/\s+/)
@@ -267,12 +290,22 @@ function UserEditor({
     username: existing?.username ?? '',
     role: existing?.role ?? '',
     employeeId: existing?.employeeId ?? '',
-    payrollTypeId: 'permanent-staff',
+    payrollTypeIds: existing?.payrollTypeIds?.length ? existing.payrollTypeIds : ['permanent-staff'],
+    bankAccountNumber: existing?.bankAccountNumber ?? '',
   })
   const [usernameManuallyEdited, setUsernameManuallyEdited] = useState(mode.kind === 'edit')
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [submitError, setSubmitError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [confirmRole, setConfirmRole] = useState(false)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }))
+  const togglePayrollType = (id: string) => {
+    setDraft((cur) => {
+      const exists = cur.payrollTypeIds.includes(id)
+      const next = exists ? cur.payrollTypeIds.filter((item) => item !== id) : [...cur.payrollTypeIds, id]
+      return { ...cur, payrollTypeIds: next }
+    })
+  }
   
   const toUsername = (first: string, last: string) => {
     const f = first.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -305,7 +338,6 @@ function UserEditor({
     set('username', cleaned)
   }
 
-  const requiresEmployeeLink = draft.role === 'Employee'
   const linked = employeeRecords.find((record) => record.employeeId === draft.employeeId)
   const availableRecords = employeeRecords.filter((record) =>
     record.employeeId === existing?.employeeId ||
@@ -323,12 +355,34 @@ function UserEditor({
       user.username.toLowerCase() === cleanUser,
     )) next.username = 'This username is already used by another demonstration account.'
     if (!draft.role) next.role = 'Select a system role.'
-    if (requiresEmployeeLink && !draft.employeeId) next.employeeId = 'Link an existing HR employee record for this Employee account.'
+    if (draft.payrollTypeIds.length === 0) next.payrollTypeIds = 'Select at least one assigned payroll type.'
+    const cleanBank = draft.bankAccountNumber.replace(/[\s-]/g, '').trim()
+    if (mode.kind === 'add') {
+      if (!cleanBank) {
+        next.bankAccountNumber = 'Bank account number is required when adding a user.'
+      } else if (!isValidLandBankInput(cleanBank)) {
+        next.bankAccountNumber = 'Enter a valid 10 to 16-digit LandBank account number.'
+      }
+    } else if (cleanBank && !draft.bankAccountNumber.includes('*') && !isValidLandBankInput(cleanBank)) {
+      next.bankAccountNumber = 'Enter a valid 10 to 16-digit LandBank account number.'
+    }
     setErrors(next)
     return Object.keys(next).length === 0
   }
 
-  const submit = (event: FormEvent) => {
+  const runSave = async (targetDraft: Draft) => {
+    setSubmitError('')
+    setSaving(true)
+    try {
+      await onSave(targetDraft)
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Failed to save user.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!validate()) return
     if (existing && existing.role !== draft.role && !confirmRole) {
@@ -341,7 +395,7 @@ function UserEditor({
       username: cleanUser,
       name: draft.name.trim() || `${draft.firstName.trim()} ${draft.lastName.trim()}`,
     }
-    onSave(finalDraft)
+    await runSave(finalDraft)
   }
 
   return (
@@ -356,8 +410,10 @@ function UserEditor({
             only. Production permission changes require backend authorization enforcement and persistent audit logging.
           </p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" onClick={() => setConfirmRole(false)}>Back</Button>
-            <Button type="button" onClick={() => onSave(draft)}>Confirm Role Change</Button>
+            <Button type="button" variant="secondary" onClick={() => setConfirmRole(false)} disabled={saving}>Back</Button>
+            <Button type="button" onClick={() => void runSave(draft)} disabled={saving}>
+              {saving ? 'Saving...' : 'Confirm Role Change'}
+            </Button>
           </div>
         </>
       ) : (
@@ -367,6 +423,11 @@ function UserEditor({
               ? 'Create a system account and assign an access role.'
               : 'Update account fields without changing HR-maintained employee information.'}
           </p>
+          {submitError && (
+            <Alert tone="danger" title="Unable to save user">
+              {submitError}
+            </Alert>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="First Name"
@@ -410,38 +471,97 @@ function UserEditor({
               <span className="font-semibold">Access context:</span> {roleDescriptions[draft.role]}
             </p>
           )}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="block text-sm font-medium text-text">
+                Assigned Payroll Types ({draft.payrollTypeIds.length} selected)
+              </span>
+              <div className="flex items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => set('payrollTypeIds', payrollConfigurationRefs.map((pt) => pt.id))}
+                  className="font-medium text-primary hover:underline cursor-pointer"
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => set('payrollTypeIds', [])}
+                  className="font-medium text-text-muted hover:text-text hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+            <div
+              className={clsx(
+                'max-h-52 overflow-y-auto rounded-control border bg-surface p-2 grid gap-1.5 sm:grid-cols-2',
+                errors.payrollTypeIds ? 'border-danger' : 'border-border-strong',
+              )}
+              role="group"
+              aria-label="Assigned Payroll Types"
+            >
+              {payrollConfigurationRefs.map((pt) => {
+                const checked = draft.payrollTypeIds.includes(pt.id)
+                return (
+                  <label
+                    key={pt.id}
+                    className={clsx(
+                      'flex items-start gap-2.5 rounded-control border px-2.5 py-2 text-xs cursor-pointer transition-colors',
+                      checked
+                        ? 'border-primary/50 bg-info-soft text-text'
+                        : 'border-border bg-canvas/40 text-text-muted hover:border-primary/30 hover:text-text',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePayrollType(pt.id)}
+                      className="mt-0.5 size-4 shrink-0 accent-primary cursor-pointer"
+                    />
+                    <span className="min-w-0 leading-snug">
+                      <span className="block font-medium text-text">{pt.name}</span>
+                      <span className="text-[11px] text-text-muted">{pt.classification}</span>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+            {errors.payrollTypeIds ? (
+              <p className="mt-1.5 text-xs text-danger">{errors.payrollTypeIds}</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-text-muted">
+                Check all payroll types this user/role handles or submits documents for.
+              </p>
+            )}
+          </div>
+          <TextField
+            label={mode.kind === 'add' ? 'LandBank Account Number (Required)' : 'LandBank Account Number'}
+            value={draft.bankAccountNumber}
+            onChange={(event) => set('bankAccountNumber', event.target.value.replace(/[^\d\s-]/g, ''))}
+            error={errors.bankAccountNumber}
+            required={mode.kind === 'add'}
+            inputMode="numeric"
+            maxLength={19}
+            autoComplete="off"
+            placeholder="e.g. 042110456789"
+            hint="Required for payroll disbursement. Enter a valid 10 to 16-digit LandBank account number."
+          />
           <SelectField
-            label="Assigned Payroll Type"
-            value={draft.payrollTypeId}
-            onChange={(event) => set('payrollTypeId', event.target.value)}
-            hint="Determines which required payroll documents this employee will be automatically prompted to submit."
-          >
-            {payrollConfigurationRefs.map((pt) => (
-              <option key={pt.id} value={pt.id}>
-                {pt.name}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            label={`Linked Employee Record${requiresEmployeeLink ? ' (required)' : ' (optional)'}`}
+            label="Linked Employee Record (optional)"
             value={draft.employeeId}
             onChange={(event) => set('employeeId', event.target.value)}
             placeholder="Not linked"
             error={errors.employeeId}
-            hint="Select an existing HR record. Its classification, employment type, and payroll assignment remain read-only."
+            hint="Optionally select an existing HR record. If left unlinked, a new employee record will be created automatically."
           >
             {availableRecords.map((record) => (
               <option key={record.employeeId} value={record.employeeId}>{record.employeeId} · {record.name}</option>
             ))}
           </SelectField>
-          {availableRecords.length === 0 && requiresEmployeeLink && (
-            <Alert tone="warning" title="No linked record available">
-              No matching employee record is available. Please coordinate with the HR Office.
-            </Alert>
-          )}
           {linked ? <EmployeeInformation record={linked} /> : (
             <p className="rounded-control border border-dashed border-border-strong p-3 text-xs leading-relaxed text-text-muted">
-              Non-employee administrative roles may remain unlinked. No employee appointment record will be created from this form.
+              Linking an existing employee record is optional. If left unlinked, a new employee record with the entered bank account will be created when saving.
             </p>
           )}
           <Alert tone="info" title="Automatic Account Credentials">
@@ -452,8 +572,10 @@ function UserEditor({
             <strong>Password:</strong> {draft.username || 'firstname.lastname'}
           </Alert>
           <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="submit">{mode.kind === 'add' ? 'Create User' : 'Save Changes'}</Button>
+            <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving...' : mode.kind === 'add' ? 'Create User' : 'Save Changes'}
+            </Button>
           </div>
         </form>
       )}
@@ -567,6 +689,7 @@ export function UserManagement({
   const saveUser = async (draft: Draft) => {
     if (dialog?.kind === 'add') {
       const cleanUser = draft.username.replace(/^@/, '').trim().toLowerCase()
+      const cleanBank = draft.bankAccountNumber.replace(/[\s-]/g, '').trim()
       setNotice('Saving user account to PostgreSQL database...')
 
       try {
@@ -576,11 +699,14 @@ export function UserManagement({
           email: `${cleanUser}@msunaawan.example`,
           role: draft.role,
           employeeId: draft.employeeId || null,
-          payrollTypeId: draft.payrollTypeId || 'permanent-staff',
+          payrollTypeId: draft.payrollTypeIds[0] || 'permanent-staff',
+          payrollTypeIds: draft.payrollTypeIds,
+          bankAccountNumber: cleanBank,
           password: cleanUser,
         })
 
         const createdUser = res?.user || res
+        const maskedBank = cleanBank.length > 4 ? `${'*'.repeat(cleanBank.length - 4)}${cleanBank.slice(-4)}` : '****'
         const newRecord: DirectoryUser = {
           userId: createdUser?.accountId || (createdUser?.id ? `USR-${createdUser.id}` : `USR-${Date.now()}`),
           name: createdUser?.name || draft.name.trim(),
@@ -588,34 +714,60 @@ export function UserManagement({
           role: draft.role as SystemRole,
           status: 'Active',
           employeeId: createdUser?.employeeId ? `EMP-${String(createdUser.employeeId).padStart(3, '0')}` : null,
+          bankAccountNumber: createdUser?.bankAccountNumber || maskedBank,
+          payrollTypeIds: createdUser?.payrollTypeIds || draft.payrollTypeIds,
         }
 
         setDirectory((current) => [newRecord, ...current.filter((u) => u.username !== cleanUser)])
         setNotice(`User account saved to database! Login credentials: username "${cleanUser}", password "${cleanUser}".`)
-        record('Created user account for', draft.name.trim(), 'Account saved to database with username as password')
+        record('Created user account for', draft.name.trim(), 'Account saved to database with bank account registered')
 
         if (onRefresh) {
           await onRefresh()
         }
+        setDialog(null)
       } catch (err: any) {
         console.error('Failed to create user in database:', err)
         setNotice(`Failed to save user to database: ${err?.message || 'Server error'}`)
+        throw err
       }
+      return
     } else if (dialog?.kind === 'edit') {
       const before = directory.find((user) => user.userId === dialog.userId)
+      const cleanBank = draft.bankAccountNumber.replace(/[\s-]/g, '').trim()
+      const maskedBank =
+        cleanBank && !draft.bankAccountNumber.includes('*')
+          ? `${'*'.repeat(Math.max(0, cleanBank.length - 4))}${cleanBank.slice(-4)}`
+          : before?.bankAccountNumber
+
       setDirectory((current) => current.map((user) => user.userId === dialog.userId ? {
         ...user,
         name: draft.name.trim(),
         username: draft.username.trim().toLowerCase(),
         role: draft.role as SystemRole,
         employeeId: draft.employeeId || null,
+        bankAccountNumber: maskedBank,
+        payrollTypeIds: draft.payrollTypeIds,
         simulated: true,
       } : user))
-      setNotice('User changes saved locally for payroll processing.')
+
+      const numericUserId = parseInt(String(dialog.userId).replace(/^USR-/i, ''), 10)
+      if (!isNaN(numericUserId)) {
+        apiClient
+          .put(`/users/${numericUserId}`, {
+            name: draft.name.trim(),
+            role: draft.role,
+            payrollTypeIds: draft.payrollTypeIds,
+            bankAccountNumber: !draft.bankAccountNumber.includes('*') ? cleanBank : undefined,
+          })
+          .catch((err) => console.warn('Backend user update sync notice:', err))
+      }
+
+      setNotice('User changes saved.')
       record(
         before?.role !== draft.role ? 'Changed a local demonstration user role for' : 'Updated a local demonstration account for',
         draft.name.trim(),
-        'User changes saved locally',
+        'User changes saved',
       )
     }
     setDialog(null)
@@ -657,7 +809,14 @@ export function UserManagement({
 
         {notice && (
           <div className="flex items-start justify-between gap-3">
-            <div className="flex-1"><Alert tone="success" title="Local demonstration update">{notice}</Alert></div>
+            <div className="flex-1">
+              <Alert
+                tone={notice.startsWith('Failed') ? 'danger' : 'success'}
+                title={notice.startsWith('Failed') ? 'Unable to save user' : 'User management update'}
+              >
+                {notice}
+              </Alert>
+            </div>
             <Button type="button" variant="link" onClick={() => setNotice('')}>Dismiss</Button>
           </div>
         )}

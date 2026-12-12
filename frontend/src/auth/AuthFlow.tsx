@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { authApi } from "../api/auth"
 import { AuthShell } from "./AuthShell"
 import {
   AdminAssistedRecovery,
@@ -36,9 +37,31 @@ type View =
   | "adminPortal"
   | "rolePortal"
 
+function isTokenExpired(token: string | null): boolean {
+  if (!token) return true
+  const parts = token.split('.')
+  if (parts.length !== 3) return true
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(base64)) as { exp?: number }
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
 function getInitialAuth(): { user: MockUser | null; view: View; role: Role } {
   try {
+    const token = localStorage.getItem("msu_token")
     const raw = localStorage.getItem("msu_user")
+    if (isTokenExpired(token)) {
+      localStorage.removeItem("msu_token")
+      localStorage.removeItem("msu_user")
+      return { user: null, role: "Employee", view: "signIn" }
+    }
     if (raw) {
       const parsed = JSON.parse(raw) as MockUser
       if (parsed && parsed.roles && parsed.roles.length > 0) {
@@ -63,14 +86,63 @@ export function AuthFlow() {
   const [resetToken, setResetToken] = useState("")
   const [user, setUser] = useState<MockUser | null>(initial.user)
   const [role, setRole] = useState<Role>(initial.role)
+  const [sessionNotice, setSessionNotice] = useState("")
 
   useEffect(() => {
     document.getElementById("view-title")?.focus()
   }, [view])
 
+  useEffect(() => {
+    const handleAuthExpired = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail
+      localStorage.removeItem("msu_token")
+      localStorage.removeItem("msu_user")
+      setSessionNotice(detail || "Your session is invalid or expired. Please sign in again.")
+      setUser(null)
+      setView("signIn")
+    }
+    window.addEventListener("msu-auth-expired", handleAuthExpired)
+    return () => window.removeEventListener("msu-auth-expired", handleAuthExpired)
+  }, [])
+
+  useEffect(() => {
+    const handleUserUpdated = (event: Event) => {
+      const updated = (event as CustomEvent<MockUser>).detail
+      if (updated) {
+        setUser(updated)
+      }
+    }
+    window.addEventListener("msu-user-updated", handleUserUpdated)
+    return () => window.removeEventListener("msu-user-updated", handleUserUpdated)
+  }, [])
+
+  useEffect(() => {
+    const token = localStorage.getItem("msu_token")
+    if (!user || isTokenExpired(token)) return
+    let active = true
+    authApi
+      .me()
+      .then((res) => {
+        if (!active || !res?.user) return
+        setUser((prev) => {
+          const merged = prev ? { ...prev, ...res.user } : res.user
+          localStorage.setItem("msu_user", JSON.stringify(merged))
+          if (merged.profilePhoto && merged.username) {
+            localStorage.setItem(`msu_profile_photo_${merged.username}`, merged.profilePhoto)
+          }
+          return merged
+        })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [user?.username])
+
   const signOut = () => {
     localStorage.removeItem("msu_user")
     localStorage.removeItem("msu_token")
+    setSessionNotice("")
     setUser(null)
     setView("signIn")
   }
@@ -78,6 +150,7 @@ export function AuthFlow() {
   const toSignIn = () => setView("signIn")
 
   function signedIn(u: MockUser) {
+    setSessionNotice("")
     setUser(u)
     if (u.roles.length > 1) return setView("workspace")
     setRole(u.roles[0])
@@ -123,7 +196,7 @@ export function AuthFlow() {
     <AuthShell>
       <div key={view}>
         {view === "signIn" && (
-          <SignIn onForgot={() => setView("forgot")} onSuccess={signedIn} />
+          <SignIn onForgot={() => setView("forgot")} onSuccess={signedIn} sessionMessage={sessionNotice} />
         )}
         {view === "forgot" && (
           <ForgotPassword

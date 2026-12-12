@@ -25,6 +25,7 @@ export type MockUser = {
   office: string
   roles: Role[]
   status: "active" | "locked" | "pending"
+  profilePhoto?: string
 }
 
 export const users: MockUser[] = [

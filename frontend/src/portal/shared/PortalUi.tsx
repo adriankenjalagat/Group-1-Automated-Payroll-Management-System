@@ -48,6 +48,15 @@ export function ThemeToggle({
   )
 }
 
+function readCachedPhoto(username?: string): string | undefined {
+  if (!username || typeof window === 'undefined') return undefined
+  try {
+    return localStorage.getItem(`msu_profile_photo_${username}`) || undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function PortalAccountMenu({
   user,
   roleLabel,
@@ -61,6 +70,22 @@ export function PortalAccountMenu({
 }) {
   const { open, setOpen, ref } = usePopover()
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+  const [photoUrl, setPhotoUrl] = useState<string | undefined>(
+    () => user.profilePhoto || readCachedPhoto(user.username),
+  )
+
+  useEffect(() => {
+    setPhotoUrl(user.profilePhoto || readCachedPhoto(user.username))
+  }, [user.profilePhoto, user.username])
+
+  useEffect(() => {
+    const sync = () => {
+      setPhotoUrl(readCachedPhoto(user.username) || user.profilePhoto)
+    }
+    window.addEventListener('msu-user-updated', sync)
+    return () => window.removeEventListener('msu-user-updated', sync)
+  }, [user.username, user.profilePhoto])
+
   return (
     <>
       <div ref={ref} className="relative">
@@ -72,7 +97,7 @@ export function PortalAccountMenu({
           aria-label={`Account menu for ${user.name}`}
           className="flex items-center gap-2 h-10 pl-1 pr-2 rounded-control hover:bg-info-soft cursor-pointer transition-colors"
         >
-          <Avatar name={user.name} />
+          <Avatar name={user.name} src={photoUrl} />
           <span className="hidden md:block text-sm font-medium max-w-40 truncate">
             {user.name}
           </span>

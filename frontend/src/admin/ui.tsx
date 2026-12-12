@@ -3,8 +3,20 @@ import { useEffect, useId, useRef, useState, type ReactNode, type SelectHTMLAttr
 import { Icon } from '../MsuPayroll'
 import { statusLabel, type AccountStatus } from './data'
 
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
+export function Avatar({ name, size = 'md', src }: { name: string; size?: 'md' | 'lg'; src?: string }) {
   const text = name.split(' ').map((p) => p[0]).slice(0, 2).join('')
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className={clsx(
+          'shrink-0 rounded-full object-cover',
+          size === 'md' ? 'size-9' : 'size-12',
+        )}
+      />
+    )
+  }
   return (
     <span
       aria-hidden="true"

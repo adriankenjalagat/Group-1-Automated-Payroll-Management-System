@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs'
 import { pool } from '../../config/db'
 import { auditService } from '../audit/audit.service'
+import { isValidLandBankAccount } from '../disbursement/disbursement.service'
+import { maskBankAccount } from '../employees/employees.service'
 import { SRS_ROLES, type UserRole } from '../../middleware/auth'
 
 export interface UserAccount {
@@ -15,6 +17,9 @@ export interface UserAccount {
   roles: UserRole[]
   status: 'active' | 'locked' | 'pending'
   employeeId?: number | null
+  bankAccountNumber?: string
+  payrollTypeIds?: string[]
+  profilePhoto?: string
   createdAt?: string
   updatedAt?: string
 }
@@ -58,15 +63,18 @@ const USER_SELECT_SQL = `
     u.username,
     u.password_hash,
     u.email,
+    u.profile_photo,
     u.is_active,
     u.last_login_at,
+    e.bank_account_no,
     COALESCE(
       NULLIF(TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)), ''),
       u.username
     ) AS full_name,
     COALESCE(o.name, 'University Office') AS office,
     COALESCE(cc.name, o.name, 'University Office') AS cost_center,
-    ARRAY[COALESCE(u.role, 'Employee')]::text[] AS roles
+    ARRAY[COALESCE(u.role, 'Employee')]::text[] AS roles,
+    al.payroll_type_ids
   FROM users u
   LEFT JOIN employees e ON e.id = u.employee_id
   LEFT JOIN LATERAL (
@@ -78,6 +86,13 @@ const USER_SELECT_SQL = `
   ) a ON TRUE
   LEFT JOIN offices o ON o.id = a.office_id
   LEFT JOIN cost_centers cc ON cc.id = a.cost_center_id
+  LEFT JOIN LATERAL (
+    SELECT new_values->'payrollTypeIds' AS payroll_type_ids
+    FROM audit_logs
+    WHERE entity_type = 'USER' AND entity_id = u.id AND new_values ? 'payrollTypeIds'
+    ORDER BY id DESC
+    LIMIT 1
+  ) al ON TRUE
 `
 
 const USER_GROUP_BY_SQL = ``
@@ -101,6 +116,11 @@ function mapUserRow(row: any, includePassword = false): UserAccount {
     roles: safeRoles.length > 0 ? safeRoles : ['Employee'],
     status: row.is_active ? 'active' : 'locked',
     employeeId: row.employee_id ? Number(row.employee_id) : null,
+    bankAccountNumber: maskBankAccount(row.bank_account_no),
+    payrollTypeIds: Array.isArray(row.payroll_type_ids)
+      ? row.payroll_type_ids.map((id: unknown) => String(id))
+      : undefined,
+    profilePhoto: row.profile_photo || undefined,
     updatedAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
   }
 
@@ -198,6 +218,8 @@ export const usersService = {
       costCenter?: string
       employeeId?: number | string | null
       payrollTypeId?: string | null
+      payrollTypeIds?: string[]
+      bankAccountNumber?: string | null
     },
     actingUserId?: number | null,
     ip?: string | null,
@@ -206,9 +228,18 @@ export const usersService = {
     const username = data.username.trim().replace(/^@/, '').toLowerCase()
     const rawEmail = (data.email?.trim() || `${username}@msunaawan.example`).toLowerCase()
     const rawPassword = data.password?.trim() || username
+    const cleanBankAccount = data.bankAccountNumber
+      ? String(data.bankAccountNumber).replace(/[\s-]/g, '').trim()
+      : ''
 
     if (!name || !username) {
       const err = new Error('Name and username are required.')
+      ;(err as any).statusCode = 400
+      throw err
+    }
+
+    if (cleanBankAccount && !isValidLandBankAccount(cleanBankAccount)) {
+      const err = new Error('Enter a valid 10 to 16-digit LandBank account number.')
       ;(err as any).statusCode = 400
       throw err
     }
@@ -248,14 +279,29 @@ export const usersService = {
 
       // Resolve or auto-create employee record
       let parsedEmployeeId: number | null = null
+      let existingEmpBankNo: string | null = null
       if (data.employeeId !== undefined && data.employeeId !== null && data.employeeId !== '') {
         const empQuery = await client.query(
-          `SELECT id FROM employees WHERE id::text = $1 OR employee_no = $1 LIMIT 1`,
+          `SELECT id, bank_account_no FROM employees WHERE id::text = $1 OR employee_no = $1 LIMIT 1`,
           [String(data.employeeId)],
         )
         if (empQuery.rows.length > 0) {
           parsedEmployeeId = Number(empQuery.rows[0].id)
+          existingEmpBankNo = empQuery.rows[0].bank_account_no || null
         }
+      }
+
+      if (!cleanBankAccount && !existingEmpBankNo) {
+        const err = new Error('Bank account number is required when creating a user.')
+        ;(err as any).statusCode = 400
+        throw err
+      }
+
+      if (parsedEmployeeId && cleanBankAccount) {
+        await client.query(`UPDATE employees SET bank_account_no = $1 WHERE id = $2`, [
+          cleanBankAccount,
+          parsedEmployeeId,
+        ])
       }
 
       if (!parsedEmployeeId) {
@@ -266,7 +312,12 @@ export const usersService = {
         const { firstName, middleName, lastName } = splitFullName(name)
         const tempEmpNo = `EMP-TMP-${Date.now()}-${Math.floor(Math.random() * 10000)}`
 
-        const pt = String(data.payrollTypeId || '').toLowerCase()
+        const ptList = Array.isArray(data.payrollTypeIds) && data.payrollTypeIds.length > 0
+          ? data.payrollTypeIds
+          : data.payrollTypeId
+            ? [data.payrollTypeId]
+            : []
+        const pt = String(ptList[0] || '').toLowerCase()
         const derivedEmpType = pt.includes('lecturer')
           ? 'LECTURER'
           : pt.includes('job-order') || pt === 'jo'
@@ -279,10 +330,10 @@ export const usersService = {
           : primaryRole
 
         const empRes = await client.query(
-          `INSERT INTO employees (employee_no, last_name, first_name, middle_name, birth_date, employment_type, status_id)
-           VALUES ($1, $2, $3, $4, '1990-01-01', $5, $6)
+          `INSERT INTO employees (employee_no, last_name, first_name, middle_name, birth_date, employment_type, bank_account_no, status_id)
+           VALUES ($1, $2, $3, $4, '1990-01-01', $5, $6, $7)
            RETURNING id`,
-          [tempEmpNo, lastName, firstName, middleName, derivedEmpType, activeStatusId],
+          [tempEmpNo, lastName, firstName, middleName, derivedEmpType, cleanBankAccount, activeStatusId],
         )
         parsedEmployeeId = Number(empRes.rows[0].id)
 
@@ -319,6 +370,13 @@ export const usersService = {
       )
       const userId = Number(userIns.rows[0].id)
 
+      const savedPayrollTypeIds =
+        Array.isArray(data.payrollTypeIds) && data.payrollTypeIds.length > 0
+          ? data.payrollTypeIds.map((id) => String(id).trim()).filter(Boolean)
+          : data.payrollTypeId
+            ? [String(data.payrollTypeId).trim()]
+            : undefined
+
       await client.query(
         `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_values, ip_address, created_at)
          VALUES ($1, $2, 'USER', $3, $4::jsonb, $5, CURRENT_TIMESTAMP)`,
@@ -326,7 +384,13 @@ export const usersService = {
           actingUserId || userId,
           `Created user account for ${username}`.slice(0, 100),
           userId,
-          JSON.stringify({ targetUserId: userId, username, roles: finalRoles, costCenter }),
+          JSON.stringify({
+            targetUserId: userId,
+            username,
+            roles: finalRoles,
+            costCenter,
+            ...(savedPayrollTypeIds ? { payrollTypeIds: savedPayrollTypeIds } : {}),
+          }),
           ip ? ip.slice(0, 45) : null,
         ],
       )
@@ -352,6 +416,8 @@ export const usersService = {
       role?: string
       roles?: string[]
       employeeId?: number | string | null
+      payrollTypeIds?: string[]
+      bankAccountNumber?: string | null
       password?: string
     },
     actingUserId?: number | null,
@@ -429,6 +495,21 @@ export const usersService = {
         )
       }
 
+      if (data.bankAccountNumber !== undefined && !String(data.bankAccountNumber).includes('*')) {
+        const cleanBank = String(data.bankAccountNumber || '').replace(/[\s-]/g, '').trim()
+        if (cleanBank && !isValidLandBankAccount(cleanBank)) {
+          const err = new Error('Enter a valid 10 to 16-digit LandBank account number.')
+          ;(err as any).statusCode = 400
+          throw err
+        }
+        if (existing.employeeId && cleanBank) {
+          await client.query(`UPDATE employees SET bank_account_no = $1 WHERE id = $2`, [
+            cleanBank,
+            existing.employeeId,
+          ])
+        }
+      }
+
       if ((data.office !== undefined || data.costCenter !== undefined) && existing.employeeId) {
         const { officeId, costCenterId } = await ensureOfficeAndCostCenter(
           client,
@@ -467,7 +548,13 @@ export const usersService = {
       await auditService.logAction(
         actingUserId || id,
         `Updated user account for ${existing.username}`,
-        { targetUserId: id, updatedFields: Object.keys(data) },
+        {
+          targetUserId: id,
+          updatedFields: Object.keys(data),
+          ...(Array.isArray(data.payrollTypeIds)
+            ? { payrollTypeIds: data.payrollTypeIds.map((item) => String(item).trim()).filter(Boolean) }
+            : {}),
+        },
         ip || null,
         'USER',
         id,

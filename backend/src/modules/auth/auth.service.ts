@@ -121,6 +121,7 @@ export const authService = {
         roles: user.roles,
         status: user.status,
         employeeId: user.employeeId,
+        profilePhoto: user.profilePhoto,
       },
     }
   },
@@ -228,5 +229,47 @@ export const authService = {
       success: true,
       message: 'Your password has been successfully updated.',
     }
+  },
+
+  async updateProfilePhoto(
+    userId: number,
+    profilePhoto: string | null,
+    ipAddress?: string | null,
+  ): Promise<string | null> {
+    const clean = profilePhoto ? profilePhoto.trim() : null
+
+    if (clean !== null) {
+      if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(clean)) {
+        const err = new Error('Profile photo must be a valid PNG, JPG, GIF, or WebP image.')
+        ;(err as any).statusCode = 400
+        throw err
+      }
+      if (clean.length > 2_800_000) {
+        const err = new Error('Profile photo exceeds the 2 MB limit.')
+        ;(err as any).statusCode = 400
+        throw err
+      }
+    }
+
+    const res = await pool.query(
+      `UPDATE users SET profile_photo = $1 WHERE id = $2 RETURNING id, username`,
+      [clean, userId],
+    )
+    if (res.rows.length === 0) {
+      const err = new Error('User account not found.')
+      ;(err as any).statusCode = 404
+      throw err
+    }
+
+    await auditService.logAction(
+      userId,
+      clean ? 'Updated profile photo' : 'Removed profile photo',
+      { username: res.rows[0].username, hasPhoto: Boolean(clean) },
+      ipAddress,
+      'USER',
+      userId,
+    )
+
+    return clean
   },
 }

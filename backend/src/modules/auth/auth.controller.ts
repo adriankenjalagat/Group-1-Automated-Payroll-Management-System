@@ -1,4 +1,6 @@
 import type { Request, Response } from 'express'
+import type { AuthenticatedRequest } from '../../middleware/auth'
+import { usersService } from '../users/users.service'
 import { authService } from './auth.service'
 
 export const authController = {
@@ -82,6 +84,49 @@ export const authController = {
       console.error('[authController] resetPassword error:', error)
       const status = error.statusCode || 400
       res.status(status).json({ message: error.message || 'Failed to reset password.' })
+    }
+  },
+
+  async me(req: AuthenticatedRequest, res: Response): Promise<void> {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Authentication required.' })
+      return
+    }
+    try {
+      const user = await usersService.findById(req.user.id)
+      if (!user) {
+        res.status(404).json({ message: 'User account not found.' })
+        return
+      }
+      res.status(200).json({ user })
+    } catch (error) {
+      console.error('[authController] me error:', error)
+      res.status(500).json({ message: 'Failed to load profile.' })
+    }
+  },
+
+  async updateProfilePhoto(req: AuthenticatedRequest, res: Response): Promise<void> {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Authentication required.' })
+      return
+    }
+    const { profilePhoto } = req.body as { profilePhoto?: string | null }
+    if (profilePhoto !== null && profilePhoto !== undefined && typeof profilePhoto !== 'string') {
+      res.status(400).json({ message: 'Invalid profile photo payload.' })
+      return
+    }
+
+    const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
+    try {
+      const saved = await authService.updateProfilePhoto(req.user.id, profilePhoto ?? null, ip)
+      res.status(200).json({
+        message: saved ? 'Profile photo updated.' : 'Profile photo removed.',
+        profilePhoto: saved,
+      })
+    } catch (error: any) {
+      console.error('[authController] updateProfilePhoto error:', error)
+      const status = error.statusCode || 400
+      res.status(status).json({ message: error.message || 'Failed to update profile photo.' })
     }
   },
 }

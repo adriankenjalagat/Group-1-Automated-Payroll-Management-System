@@ -11,6 +11,8 @@ export interface UserAccountItem {
   roles: string[]
   status: 'active' | 'locked' | 'pending'
   employeeId?: number | null
+  bankAccountNumber?: string
+  payrollTypeIds?: string[]
 }
 
 export const usersApi = {
@@ -32,6 +34,9 @@ export const usersApi = {
     office?: string
     costCenter?: string
     employeeId?: number | string | null
+    payrollTypeId?: string | null
+    payrollTypeIds?: string[]
+    bankAccountNumber: string
   }): Promise<{ message: string; user: UserAccountItem }> => {
     return apiClient.post('/users', user)
   },

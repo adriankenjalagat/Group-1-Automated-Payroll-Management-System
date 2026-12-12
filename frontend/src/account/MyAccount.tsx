@@ -1,10 +1,19 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { authApi } from '../api/auth'
 import { Alert, Button, PasswordField, PasswordRules, TextField, passwordRules } from '../MsuPayroll'
 import { DEMO_PASSWORD, type MockUser } from '../auth/mockData'
 import { APPROVED_DOMAINS, emailDomainOk, seedUsers } from '../admin/data'
 import { Modal, Tag } from '../admin/ui'
 
-export type AccountProfile = { name: string; employeeId: string; email: string; username: string; role: string; office: string }
+export type AccountProfile = {
+  name: string
+  employeeId: string
+  email: string
+  username: string
+  role: string
+  office: string
+  profilePhoto?: string
+}
 
 export function profileFor(user: MockUser, role: string): AccountProfile {
   const seeded = seedUsers.find((s) => s.username === user.username)
@@ -12,6 +21,7 @@ export function profileFor(user: MockUser, role: string): AccountProfile {
   return {
     name: user.name, email: user.email, username: user.username, role, office: user.office,
     employeeId: seeded?.employeeId ?? `TEST-${String(100 + idx).padStart(4, '0')}`,
+    profilePhoto: user.profilePhoto,
   }
 }
 
@@ -86,19 +96,143 @@ function NameCorrectionDialog({ current, onClose, onSubmit }: { current: string;
   )
 }
 
-function ProfilePhoto({ name }: { name: string }) {
-  const [url, setUrl] = useState<string | null>(null)
+function readStoredPhoto(username: string): string | null {
+  if (!username || typeof window === 'undefined') return null
+  try {
+    const direct = localStorage.getItem(`msu_profile_photo_${username}`)
+    if (direct) return direct
+    const rawUser = localStorage.getItem('msu_user')
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser) as MockUser
+      if (parsed?.username === username && parsed.profilePhoto) return parsed.profilePhoto
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null
+}
+
+function persistLocalPhoto(username: string, photo: string | null) {
+  if (!username || typeof window === 'undefined') return
+  try {
+    if (photo) {
+      localStorage.setItem(`msu_profile_photo_${username}`, photo)
+    } else {
+      localStorage.removeItem(`msu_profile_photo_${username}`)
+    }
+    const rawUser = localStorage.getItem('msu_user')
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser) as MockUser
+      if (parsed?.username === username) {
+        const updated: MockUser = { ...parsed, profilePhoto: photo || undefined }
+        localStorage.setItem('msu_user', JSON.stringify(updated))
+        window.dispatchEvent(new CustomEvent('msu-user-updated', { detail: updated }))
+        return
+      }
+    }
+    window.dispatchEvent(new CustomEvent('msu-user-updated'))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function fileToProfileDataUrl(file: File): Promise<string> {
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Failed to read image file.'))
+    reader.readAsDataURL(file)
+  })
+
+  if (file.type === 'image/gif') return rawDataUrl
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error('Invalid image'))
+      image.src = rawDataUrl
+    })
+    const maxDim = 320
+    const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim))
+    const width = Math.max(1, Math.round((img.width || maxDim) * scale))
+    const height = Math.max(1, Math.round((img.height || maxDim) * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return rawDataUrl
+    ctx.drawImage(img, 0, 0, width, height)
+    const outType = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
+    return canvas.toDataURL(outType, 0.88)
+  } catch {
+    return rawDataUrl
+  }
+}
+
+function ProfilePhoto({
+  name,
+  username,
+  initialPhoto,
+  onAudit,
+}: {
+  name: string
+  username: string
+  initialPhoto?: string
+  onAudit?: (action: string, target: string, toast: string) => void
+}) {
+  const [url, setUrl] = useState<string | null>(() => initialPhoto || readStoredPhoto(username))
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [savedNotice, setSavedNotice] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
+
+  useEffect(() => {
+    setUrl(initialPhoto || readStoredPhoto(username))
+  }, [initialPhoto, username])
+
   const initials = name.split(' ').map((p) => p[0]).slice(0, 2).join('')
 
-  function pick(file?: File) {
+  async function pick(file?: File) {
     if (!file) return
     if (!file.type.startsWith('image/')) return setError('Choose an image file, such as a JPG or PNG.')
     if (file.size > 2 * 1024 * 1024) return setError('Choose an image under 2 MB.')
     setError('')
-    setUrl(URL.createObjectURL(file))
+    setSavedNotice('')
+    setSaving(true)
+    try {
+      const dataUrl = await fileToProfileDataUrl(file)
+      setUrl(dataUrl)
+      persistLocalPhoto(username, dataUrl)
+      if (localStorage.getItem('msu_token')) {
+        await authApi.updateProfilePhoto(dataUrl)
+      }
+      setSavedNotice('Profile photo saved.')
+      onAudit?.('Updated profile photo of', name, 'Profile photo saved')
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save profile photo.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function removePhoto() {
+    setError('')
+    setSavedNotice('')
+    setSaving(true)
+    try {
+      setUrl(null)
+      persistLocalPhoto(username, null)
+      if (localStorage.getItem('msu_token')) {
+        await authApi.updateProfilePhoto(null)
+      }
+      setSavedNotice('Profile photo removed.')
+      onAudit?.('Removed profile photo of', name, 'Profile photo removed')
+    } catch (err: any) {
+      setError(err?.message || 'Failed to remove profile photo.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -109,11 +243,19 @@ function ProfilePhoto({ name }: { name: string }) {
       <div className="min-w-0">
         <p className="text-sm font-semibold">Profile photo</p>
         <div className="flex flex-wrap gap-x-4 items-center">
-          <Button variant="link" onClick={() => input.current?.click()}>{url ? 'Change photo' : 'Upload photo'}</Button>
-          {url && <Button variant="link" onClick={() => setUrl(null)}>Remove</Button>}
+          <Button variant="link" disabled={saving} onClick={() => input.current?.click()}>
+            {saving ? 'Saving…' : url ? 'Change photo' : 'Upload photo'}
+          </Button>
+          {url && !saving && <Button variant="link" onClick={() => void removePhoto()}>Remove</Button>}
         </div>
-        <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
-        {error ? <p role="alert" className="text-xs text-danger font-medium">{error}</p> : <p className="text-xs text-text-muted">JPG or PNG image under 2 MB.</p>}
+        <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+        {error ? (
+          <p role="alert" className="text-xs text-danger font-medium">{error}</p>
+        ) : savedNotice ? (
+          <p role="status" className="text-xs text-success font-medium">{savedNotice}</p>
+        ) : (
+          <p className="text-xs text-text-muted">JPG or PNG image under 2 MB.</p>
+        )}
       </div>
     </div>
   )
@@ -268,7 +410,14 @@ export function MyAccount({
       <section className={card} aria-labelledby={hideHeading ? undefined : 'acct-title'}>
         {!hideHeading && <h2 id="acct-title" className="text-lg font-semibold mb-4">My Account</h2>}
         <div className="grid gap-x-8 gap-y-5 md:grid-cols-2 [&>.wide]:md:col-span-2">
-            <div className="wide"><ProfilePhoto name={profile.name} /></div>
+            <div className="wide">
+              <ProfilePhoto
+                name={profile.name}
+                username={profile.username}
+                initialPhoto={profile.profilePhoto}
+                onAudit={onAudit}
+              />
+            </div>
             <div className="wide">
               <label htmlFor={prefId} className="block text-sm font-semibold mb-1.5">Preferred Display Name</label>
               <div className="flex flex-col sm:flex-row gap-3">
