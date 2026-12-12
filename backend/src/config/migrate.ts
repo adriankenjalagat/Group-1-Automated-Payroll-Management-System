@@ -449,12 +449,12 @@ export async function runMigrations(): Promise<void> {
       `)
     }
 
-    // 2h. Ensure users.profile_photo exists on existing databases
-    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo TEXT NULL;`)
-
     // 3. Apply the 32-table normalized PostgreSQL schema directly in `public`
     console.log('[Migration] Applying 32-table normalized schema.sql (payroll_periods merged into payrolls)...')
     await client.query(readSqlFile('schema.sql'))
+
+    // 3b. Ensure users.profile_photo exists on existing databases upgraded in-place
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo TEXT NULL;`)
 
     // 4. Seed required lookup & reference data (idempotent)
     await client.query(`
