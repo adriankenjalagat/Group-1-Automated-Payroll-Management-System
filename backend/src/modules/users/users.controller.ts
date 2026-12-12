@@ -43,7 +43,7 @@ export const usersController = {
 
   async create(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
-      const { name, username, role, roles, email, password, office, employeeId } = req.body as {
+      const { name, username, role, roles, email, password, office, costCenter, employeeId, payrollTypeId, payrollTypeIds, bankAccountNumber } = req.body as {
         name?: string
         username?: string
         role?: string
@@ -51,7 +51,11 @@ export const usersController = {
         email?: string
         password?: string
         office?: string
+        costCenter?: string
         employeeId?: string | number | null
+        payrollTypeId?: string | null
+        payrollTypeIds?: string[]
+        bankAccountNumber?: string | null
       }
 
       if (!username || typeof username !== 'string') {
@@ -71,7 +75,11 @@ export const usersController = {
           email,
           password: pwd,
           office,
+          costCenter,
           employeeId,
+          payrollTypeId,
+          payrollTypeIds,
+          bankAccountNumber,
         },
         req.user?.id,
         ip,

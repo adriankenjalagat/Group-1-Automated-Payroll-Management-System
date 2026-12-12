@@ -69,6 +69,7 @@ CREATE TABLE `users` (
   `username`      VARCHAR(100) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `email`         VARCHAR(255) NOT NULL,
+  `profile_photo` LONGTEXT     NULL,
   `is_active`     TINYINT(1)   NOT NULL DEFAULT 1,
   `last_login_at` DATETIME     NULL,
   PRIMARY KEY (`id`),

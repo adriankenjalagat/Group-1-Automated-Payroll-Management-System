@@ -46,6 +46,15 @@ export async function apiRequest<T>(
       data && typeof data === 'object' && 'message' in data
         ? String(data.message)
         : `Request failed with status ${response.status}`
+    if (
+      response.status === 401 &&
+      !cleanEndpoint.startsWith('/auth/') &&
+      typeof window !== 'undefined'
+    ) {
+      localStorage.removeItem('msu_token')
+      localStorage.removeItem('msu_user')
+      window.dispatchEvent(new CustomEvent('msu-auth-expired', { detail: message }))
+    }
     throw new Error(message)
   }
 

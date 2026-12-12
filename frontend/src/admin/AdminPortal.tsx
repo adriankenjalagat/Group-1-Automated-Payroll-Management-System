@@ -76,6 +76,8 @@ export function AdminPortal({
                   ? u.employeeId
                   : `EMP-${String(u.employeeId).padStart(3, '0')}`)
               : null,
+            bankAccountNumber: u.bankAccountNumber || undefined,
+            payrollTypeIds: Array.isArray(u.payrollTypeIds) ? u.payrollTypeIds : undefined,
           }
         })
         setDirectoryUsers(mapped)

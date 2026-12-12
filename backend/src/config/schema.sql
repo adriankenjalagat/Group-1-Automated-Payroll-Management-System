@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS users (
   username      VARCHAR(100) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   email         VARCHAR(255) NOT NULL UNIQUE,
+  profile_photo TEXT         NULL,
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
   last_login_at TIMESTAMPTZ  NULL,
   CONSTRAINT fk_users_employee

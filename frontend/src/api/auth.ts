@@ -38,4 +38,14 @@ export const authApi = {
       password,
     })
   },
+
+  me: (): Promise<{ user: MockUser }> => {
+    return apiClient.get<{ user: MockUser }>('/auth/me')
+  },
+
+  updateProfilePhoto: (profilePhoto: string | null): Promise<{ message: string; profilePhoto: string | null }> => {
+    return apiClient.put<{ message: string; profilePhoto: string | null }>('/auth/profile-photo', {
+      profilePhoto,
+    })
+  },
 }

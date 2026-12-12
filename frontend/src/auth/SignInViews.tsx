@@ -11,9 +11,11 @@ const wait = (ms = 400) => new Promise((resolve) => setTimeout(resolve, ms))
 export function SignIn({
   onForgot,
   onSuccess,
+  sessionMessage,
 }: {
   onForgot: () => void
   onSuccess: (u: MockUser) => void
+  sessionMessage?: string
 }) {
   const [identifier, setIdentifier] = useState(() => localStorage.getItem(REMEMBER_KEY) ?? '')
   const [remember, setRemember] = useState(() => localStorage.getItem(REMEMBER_KEY) !== null)
@@ -78,9 +80,12 @@ export function SignIn({
         }
       />
       <form onSubmit={submit} noValidate className="grid gap-4">
-        {formError && (
-          <Alert tone={formError.tone} title={formError.title}>
-            {formError.text}
+        {(formError || sessionMessage) && (
+          <Alert
+            tone={formError ? formError.tone : 'warning'}
+            title={formError ? formError.title : 'Session expired'}
+          >
+            {formError ? formError.text : sessionMessage}
           </Alert>
         )}
         <TextField
