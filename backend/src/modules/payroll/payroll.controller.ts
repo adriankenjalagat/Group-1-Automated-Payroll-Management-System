@@ -92,4 +92,25 @@ export const payrollController = {
       res.status(status).json({ message: err.message || 'Failed to lock payroll.' })
     }
   },
+
+  async submitForApproval(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const id = parseInt(getParam(req.params.id), 10)
+      if (isNaN(id)) {
+        res.status(400).json({ message: 'Invalid payroll ID.' })
+        return
+      }
+
+      const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
+      const updated = await payrollService.submitForApproval(id, req.body, req.user?.id, ip)
+      res.status(200).json({
+        message: 'Payroll record marked For Approval.',
+        record: updated,
+      })
+    } catch (err: any) {
+      console.error('[payrollController] submitForApproval error:', err)
+      const status = err.statusCode || 500
+      res.status(status).json({ message: err.message || 'Failed to mark payroll for approval.' })
+    }
+  },
 }

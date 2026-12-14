@@ -1,6 +1,6 @@
 -- =============================================================================
 -- schema_mysql.sql
--- MySQL 8.0+ / MySQL Workbench Compatible Schema (32 Tables, payroll_periods merged into payrolls)
+-- MySQL 8.0+ / MySQL Workbench Compatible Schema (32 Tables, documents unified)
 -- MSU-Naawan Automated Payroll Management System
 -- Ready for:
 --   1) MySQL Workbench -> File -> Import -> Reverse Engineer MySQL Create Script
@@ -247,21 +247,35 @@ CREATE TABLE `employee_components` (
 -- =============================================================================
 
 CREATE TABLE `documents` (
-  `id`              BIGINT NOT NULL AUTO_INCREMENT,
-  `period_label`    VARCHAR(100) NOT NULL DEFAULT 'November 2026',
-  `office_id`       BIGINT       NOT NULL,
-  `employee_id`     BIGINT       NOT NULL,
-  `submitted_by`    BIGINT       NOT NULL,
-  `document_type`   VARCHAR(150) NOT NULL DEFAULT 'Supporting Document',
-  `employment_type` ENUM('REGULAR', 'CONTRACTUAL', 'JO', 'LECTURER') NULL,
-  `is_required`     TINYINT(1)   NOT NULL DEFAULT 1,
-  `file_path`       VARCHAR(500) NULL,
-  `is_complete`     TINYINT(1)   NOT NULL DEFAULT 0,
-  `remarks`         VARCHAR(500) NULL,
-  `submitted_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `is_late`         TINYINT(1)   NOT NULL DEFAULT 0,
-  `status_id`       BIGINT       NOT NULL,
+  `id`                BIGINT NOT NULL AUTO_INCREMENT,
+  `record_kind`       ENUM('SUBMISSION', 'REQUIREMENT') NOT NULL DEFAULT 'SUBMISSION',
+  `payroll_type_id`   VARCHAR(100) NULL,
+  `period_label`      VARCHAR(100) NOT NULL DEFAULT 'November 2026',
+  `office_id`         BIGINT       NULL,
+  `employee_id`       BIGINT       NULL,
+  `submitted_by`      BIGINT       NULL,
+  `document_type`     VARCHAR(150) NOT NULL DEFAULT 'Supporting Document',
+  `description`       TEXT         NULL,
+  `requirement_type`  ENUM('Mandatory', 'Conditional') NULL,
+  `trigger_condition` VARCHAR(100) NULL,
+  `source`            VARCHAR(255) NULL,
+  `confirming_office` VARCHAR(200) NULL,
+  `confirmation`      VARCHAR(50)  NULL DEFAULT 'Pending Confirmation',
+  `effective_date`    DATE         NULL,
+  `employment_type`   ENUM('REGULAR', 'CONTRACTUAL', 'JO', 'LECTURER') NULL,
+  `is_required`       TINYINT(1)   NOT NULL DEFAULT 1,
+  `file_path`         VARCHAR(500) NULL,
+  `is_complete`       TINYINT(1)   NOT NULL DEFAULT 0,
+  `is_active`         TINYINT(1)   NOT NULL DEFAULT 1,
+  `remarks`           VARCHAR(500) NULL,
+  `history`           JSON         NULL,
+  `submitted_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `is_late`           TINYINT(1)   NOT NULL DEFAULT 0,
+  `status_id`         BIGINT       NULL,
   PRIMARY KEY (`id`),
+  KEY `idx_documents_record_kind` (`record_kind`),
+  KEY `idx_documents_payroll_type` (`payroll_type_id`),
   KEY `idx_documents_period_office` (`period_label`, `office_id`),
   KEY `idx_documents_office_id` (`office_id`),
   KEY `idx_documents_employee_id` (`employee_id`),
