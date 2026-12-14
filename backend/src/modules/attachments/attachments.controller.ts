@@ -2,7 +2,6 @@ import type { Response } from 'express'
 import type { AuthenticatedRequest } from '../../middleware/auth'
 import { attachmentsService } from './attachments.service'
 import { pool } from '../../config/db'
-import { auditService } from '../audit/audit.service'
 import path from 'path'
 import fs from 'fs'
 import { storageConfig } from '../../config/storage'
@@ -12,17 +11,46 @@ function getParam(val: string | string[] | undefined): string {
   return val || ''
 }
 
+function isEmployeeOnly(req: AuthenticatedRequest): boolean {
+  return Boolean(req.user && req.user.roles.length > 0 && req.user.roles.every((r) => r === 'Employee'))
+}
+
+async function userOwnsSubmission(
+  submissionId: string,
+  user: NonNullable<AuthenticatedRequest['user']>,
+): Promise<boolean> {
+  const numericId = parseInt(submissionId.trim().replace(/^SUB-/i, ''), 10)
+  if (isNaN(numericId)) return false
+  const res = await pool.query(
+    `SELECT 1
+     FROM documents d
+     LEFT JOIN employees e ON e.id = d.employee_id
+     WHERE d.id = $1
+       AND d.record_kind = 'SUBMISSION'
+       AND (
+         d.submitted_by = $2
+         OR ($3::bigint IS NOT NULL AND d.employee_id = $3)
+         OR ($4::text IS NOT NULL AND e.employee_no = $4)
+       )
+     LIMIT 1`,
+    [numericId, user.id, user.employeeId ?? null, user.accountId ?? null],
+  )
+  return res.rows.length > 0
+}
+
 export const attachmentsController = {
   async getAll(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
-      let employeeId = req.query.employeeId as string | undefined
+      const requestedEmployeeId = req.query.employeeId as string | undefined
 
-      // If user is Employee only, restrict query to own submissions
-      if (req.user && req.user.roles.length === 1 && req.user.roles[0] === 'Employee') {
-        employeeId = req.user.accountId || String(req.user.employeeId) || req.user.username
-      }
+      // If user is Employee only, restrict query to own submissions (by linked employee or submitted_by user id)
+      const records = isEmployeeOnly(req)
+        ? await attachmentsService.findAll({
+            employeeId: req.user!.employeeId ? String(req.user!.employeeId) : undefined,
+            submittedByUserId: req.user!.id,
+          })
+        : await attachmentsService.findAll(requestedEmployeeId)
 
-      const records = await attachmentsService.findAll(employeeId)
       res.status(200).json(records)
     } catch (err) {
       console.error('[attachmentsController] getAll error:', err)
@@ -39,14 +67,7 @@ export const attachmentsController = {
         return
       }
 
-      // If employee only, verify ownership
-      if (
-        req.user &&
-        req.user.roles.length === 1 &&
-        req.user.roles[0] === 'Employee' &&
-        record.employeeId !== req.user.accountId &&
-        record.employeeId !== String(req.user.employeeId)
-      ) {
+      if (isEmployeeOnly(req) && !(await userOwnsSubmission(id, req.user!))) {
         res.status(403).json({ message: 'Access denied: You may only view your own submission.' })
         return
       }
@@ -62,9 +83,10 @@ export const attachmentsController = {
     try {
       const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
 
-      // If employee submits, use their account identifier if employeeId is missing
+      // Prefer explicit HR employeeId, otherwise fall back to user's linked employeeId or account identifier
       const empId =
         req.body.employeeId ||
+        (req.user?.employeeId ? String(req.user.employeeId) : undefined) ||
         (req.user?.roles.includes('Employee') ? req.user.accountId || String(req.user.id) : undefined)
 
       if (!empId) {
@@ -72,11 +94,17 @@ export const attachmentsController = {
         return
       }
 
-      const created = await attachmentsService.create(
-        { ...req.body, employeeId: empId },
-        req.user?.id,
-        ip,
-      )
+      const payload = isEmployeeOnly(req)
+        ? {
+            ...req.body,
+            employeeId: empId,
+            status: 'Submitted' as const,
+            supervisorValidation: undefined,
+            hrVerification: undefined,
+          }
+        : { ...req.body, employeeId: empId }
+
+      const created = await attachmentsService.create(payload, req.user?.id, ip)
 
       res.status(201).json(created)
     } catch (err: any) {
@@ -89,6 +117,38 @@ export const attachmentsController = {
     try {
       const id = getParam(req.params.id)
       const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
+
+      if (isEmployeeOnly(req)) {
+        const owns = await userOwnsSubmission(id, req.user!)
+        if (!owns) {
+          res.status(403).json({ message: 'Access denied: You may only resubmit your own submission.' })
+          return
+        }
+        const existing = await attachmentsService.findById(id)
+        if (!existing) {
+          res.status(404).json({ message: 'Submission not found.' })
+          return
+        }
+        if (existing.status !== 'Returned') {
+          res.status(400).json({ message: 'Only returned submissions may be corrected and resubmitted.' })
+          return
+        }
+        const resubmitted = await attachmentsService.update(
+          id,
+          {
+            status: 'Submitted',
+            attachments: req.body.attachments,
+            versions: req.body.versions,
+            resubmittedOn: req.body.resubmittedOn,
+            remark: req.body.remark,
+          },
+          req.user?.id,
+          ip,
+        )
+        res.status(200).json(resubmitted)
+        return
+      }
+
       const updated = await attachmentsService.update(id, req.body, req.user?.id, ip)
       if (!updated) {
         res.status(404).json({ message: 'Submission not found.' })
@@ -119,11 +179,29 @@ export const attachmentsController = {
       }
 
       const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
-      const { employeeId, documentType, payrollType, period } = req.body as {
+      const { employeeId, documentType, payrollType, period, uploadOnly } = req.body as {
         employeeId?: string
         documentType?: string
         payrollType?: string
         period?: string
+        uploadOnly?: string | boolean
+      }
+
+      const isStageOnly =
+        uploadOnly === true ||
+        uploadOnly === 'true' ||
+        req.query.saveOnly === 'true'
+
+      if (isStageOnly) {
+        res.status(201).json({
+          message: 'File uploaded successfully.',
+          id: 0,
+          filename: file.filename,
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+          sizeBytes: file.size,
+        })
+        return
       }
 
       // Resolve employee
@@ -139,24 +217,21 @@ export const attachmentsController = {
           empDbId = Number(empRes.rows[0].id)
         }
       }
-      if (!empDbId) {
+      if (!empDbId && !req.user.roles.includes('Employee')) {
         const firstEmp = await pool.query(`SELECT id FROM employees ORDER BY id ASC LIMIT 1`)
         empDbId = firstEmp.rows[0] ? Number(firstEmp.rows[0].id) : null
-      }
-      if (!empDbId) {
-        res.status(400).json({ message: 'No valid employee record found for file upload.' })
-        return
       }
 
       const created = await attachmentsService.create(
         {
-          employeeId: String(empDbId),
+          employeeId: empDbId ? String(empDbId) : '',
           payrollType: payrollType || 'Regular Monthly Payroll',
           period: period || 'November 2026',
           attachments: [
             {
               requirementId: 'doc-upload',
               filename: file.filename,
+              originalName: file.originalname,
               documentType: documentType || 'Supporting Document',
               available: true,
               previewAvailable: true,
@@ -172,6 +247,7 @@ export const attachmentsController = {
         message: 'File uploaded successfully.',
         id: numericId,
         submissionCode: created.id,
+        filename: file.filename,
         originalName: file.originalname,
         mimeType: file.mimetype,
         sizeBytes: file.size,
@@ -208,10 +284,9 @@ export const attachmentsController = {
 
       // Look up the document and file path in the unified `documents` table
       const attRes = await pool.query(
-        `SELECT d.id, d.employee_id, e.employee_no, d.file_path
+        `SELECT d.id, d.file_path, d.history
          FROM documents d
-         LEFT JOIN employees e ON d.employee_id = e.id
-         WHERE d.id = $1
+         WHERE d.id = $1 AND d.record_kind = 'SUBMISSION'
          LIMIT 1`,
         [numericId],
       )
@@ -224,20 +299,42 @@ export const attachmentsController = {
       const att = attRes.rows[0]
 
       // Ownership check: employee-only users can only download their own files
-      const isEmployeeOnly = req.user.roles.length === 1 && req.user.roles[0] === 'Employee'
-      if (isEmployeeOnly) {
-        const ownsFile =
-          att.employee_no === req.user.accountId ||
-          String(att.employee_id) === String(req.user.employeeId) ||
-          String(att.employee_id) === String(req.user.id)
-        if (!ownsFile) {
-          res.status(403).json({ message: 'Access denied: You may only download your own files.' })
-          return
+      if (isEmployeeOnly(req) && !(await userOwnsSubmission(id, req.user!))) {
+        res.status(403).json({ message: 'Access denied: You may only download your own files.' })
+        return
+      }
+
+      // Allow selecting a specific multi-file attachment via ?filename=... (matches stored filename or originalName)
+      const requestedFilename = typeof req.query.filename === 'string' ? path.basename(req.query.filename) : ''
+      const fileLookup = new Map<string, { stored: string; original: string }>()
+      if (att.file_path) {
+        const stored = path.basename(att.file_path)
+        fileLookup.set(stored, { stored, original: stored })
+      }
+      if (att.history && Array.isArray(att.history.attachments)) {
+        for (const item of att.history.attachments) {
+          const rawStored = item?.storedFilename || item?.filename
+          if (rawStored) {
+            const stored = path.basename(String(rawStored))
+            const original = path.basename(String(item.originalName || item.filename || stored))
+            fileLookup.set(stored, { stored, original })
+            fileLookup.set(original, { stored, original })
+            if (item?.filename) {
+              fileLookup.set(path.basename(String(item.filename)), { stored, original })
+            }
+          }
         }
       }
 
-      // Determine the physical file path
-      const storedFilename = att.file_path ? path.basename(att.file_path) : ''
+      const matchedEntry = requestedFilename
+        ? fileLookup.get(requestedFilename)
+        : att.file_path
+          ? fileLookup.get(path.basename(att.file_path))
+          : undefined
+
+      const storedFilename = matchedEntry?.stored || ''
+      const displayFilename = matchedEntry?.original || storedFilename
+
       if (!storedFilename) {
         res.status(404).json({ message: 'No physical file associated with this attachment.' })
         return
@@ -256,8 +353,19 @@ export const attachmentsController = {
         return
       }
 
-      res.setHeader('Content-Type', 'application/octet-stream')
-      res.setHeader('Content-Disposition', `attachment; filename="${storedFilename}"`)
+      const ext = path.extname(storedFilename).toLowerCase()
+      const contentType =
+        ext === '.pdf'
+          ? 'application/pdf'
+          : ext === '.png'
+            ? 'image/png'
+            : ext === '.jpg' || ext === '.jpeg'
+              ? 'image/jpeg'
+              : 'application/octet-stream'
+
+      const disposition = req.query.download === '1' ? 'attachment' : 'inline'
+      res.setHeader('Content-Type', contentType)
+      res.setHeader('Content-Disposition', `${disposition}; filename="${displayFilename}"`)
 
       const fileStream = fs.createReadStream(filePath)
       fileStream.pipe(res)

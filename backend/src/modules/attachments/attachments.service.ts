@@ -20,16 +20,30 @@ export interface DocumentVersion {
 export interface VerificationAttachment {
   requirementId: string
   filename: string
+  storedFilename?: string
+  originalName?: string
   documentType: string
   available: boolean
   previewAvailable: boolean
   uploadedAt?: string
 }
 
+export interface SubmissionTransmittalInfo {
+  id: string
+  issuedAt: string
+  issuedBy: string
+  receivingOffice?: string
+  payrollTypeId: string
+  payrollTypeName: string
+  payrollPeriod: string
+  fund: string
+}
+
 export interface SubmissionRecord {
   id: string
   employeeId: string
   employeeName?: string
+  submittedByUserId?: number
   payrollType: string
   period: string
   submittedOn: string
@@ -41,6 +55,7 @@ export interface SubmissionRecord {
     remarks: string
     affected?: string
   }
+  transmittal?: SubmissionTransmittalInfo
   versions?: DocumentVersion[]
   resubmittedOn?: string[]
   attachments?: VerificationAttachment[]
@@ -61,9 +76,16 @@ const SUBMISSION_SELECT_SQL = `
   SELECT
     d.id,
     d.submitted_at,
+    d.submitted_by,
     d.is_late,
+    d.payroll_type_id,
+    d.history,
     e.employee_no,
-    TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
+    COALESCE(
+      NULLIF(TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)), ''),
+      u_sub.username,
+      ''
+    ) AS full_name,
     d.period_label,
     st.name AS status_name,
     d.file_path,
@@ -76,7 +98,8 @@ const SUBMISSION_SELECT_SQL = `
     lv_hr.remarks AS hr_remarks,
     u_hr.username AS hr_username
   FROM documents d
-  JOIN employees e ON e.id = d.employee_id
+  LEFT JOIN employees e ON e.id = d.employee_id
+  LEFT JOIN users u_sub ON u_sub.id = d.submitted_by
   JOIN statuses st ON st.id = d.status_id
   LEFT JOIN logbook_verifications lv_sup ON lv_sup.document_id = d.id AND lv_sup.verification_stage = 'SUPERVISOR'
   LEFT JOIN users u_sup ON u_sup.id = lv_sup.verified_by
@@ -85,31 +108,89 @@ const SUBMISSION_SELECT_SQL = `
 `
 
 function mapSubmissionRow(row: any): SubmissionRecord {
-  const filename = row.file_path ? path.basename(row.file_path) : 'document.pdf'
+  const fallbackFilename = row.file_path ? path.basename(row.file_path) : 'document.pdf'
   const submittedOn = row.submitted_at
     ? new Date(row.submitted_at).toISOString().split('T')[0]
     : new Date().toISOString().split('T')[0]
+  const uploadedAt = row.submitted_at ? new Date(row.submitted_at).toISOString() : undefined
+  const historyObj =
+    row.history && typeof row.history === 'object' && !Array.isArray(row.history)
+      ? row.history
+      : {}
+
+  const storedAttachments: VerificationAttachment[] =
+    Array.isArray(historyObj.attachments) && historyObj.attachments.length > 0
+      ? historyObj.attachments.map((att: any) => {
+          const serverFilename = String(att.storedFilename || att.filename || fallbackFilename)
+          const humanName = att.originalName
+            ? String(att.originalName)
+            : att.storedFilename && att.filename
+              ? String(att.filename)
+              : undefined
+          return {
+            requirementId: String(att.requirementId || 'doc-primary'),
+            filename: serverFilename,
+            storedFilename: serverFilename,
+            originalName: humanName,
+            documentType: String(att.documentType || row.document_type_name || 'Supporting Document'),
+            available: att.available !== false,
+            previewAvailable: att.previewAvailable !== false,
+            uploadedAt: att.uploadedAt || uploadedAt,
+          }
+        })
+      : [
+          {
+            requirementId: 'doc-primary',
+            filename: fallbackFilename,
+            storedFilename: fallbackFilename,
+            documentType: row.document_type_name || 'Supporting Document',
+            available: Boolean(row.file_path),
+            previewAvailable: Boolean(row.file_path),
+            uploadedAt,
+          },
+        ]
+
+  const storedVersions: DocumentVersion[] =
+    Array.isArray(historyObj.versions) && historyObj.versions.length > 0
+      ? historyObj.versions
+      : [
+          {
+            version: 1,
+            submittedOn,
+            files: storedAttachments.map((a) => a.originalName || a.filename),
+          },
+        ]
+
+  const storedResubmittedOn: string[] | undefined =
+    Array.isArray(historyObj.resubmittedOn) && historyObj.resubmittedOn.length > 0
+      ? historyObj.resubmittedOn
+      : undefined
+
+  const storedReturnInfo =
+    historyObj.returnInfo && typeof historyObj.returnInfo === 'object'
+      ? historyObj.returnInfo
+      : undefined
+
+  const storedTransmittal =
+    historyObj.transmittal && typeof historyObj.transmittal === 'object'
+      ? historyObj.transmittal
+      : undefined
 
   return {
     id: `SUB-${row.id}`,
-    employeeId: row.employee_no || '',
+    employeeId: row.employee_no || (row.submitted_by ? `USR-${row.submitted_by}` : ''),
     employeeName: row.full_name || '',
-    payrollType: 'Regular Monthly Payroll',
+    submittedByUserId: row.submitted_by ? Number(row.submitted_by) : undefined,
+    payrollType: row.payroll_type_id || 'Regular Monthly Payroll',
     period: row.period_label || 'November 2026',
     submittedOn,
     status: (row.status_name as SubmissionStatus) || 'Submitted',
     remark: row.item_remarks || undefined,
-    versions: [{ version: 1, submittedOn, files: [filename] }],
-    attachments: [
-      {
-        requirementId: 'doc-primary',
-        filename,
-        documentType: row.document_type_name || 'Supporting Document',
-        available: Boolean(row.file_path),
-        previewAvailable: Boolean(row.file_path),
-        uploadedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : undefined,
-      },
-    ],
+    returnInfo: storedReturnInfo,
+    transmittal: storedTransmittal,
+    versions: storedVersions,
+    resubmittedOn: storedResubmittedOn,
+    attachments: storedAttachments,
     supervisorValidation: row.sup_verified_at
       ? {
           supervisor: row.sup_username || 'Supervisor',
@@ -135,13 +216,24 @@ function extractNumericSubmissionId(id: string): number | null {
 }
 
 export const attachmentsService = {
-  async findAll(employeeId?: string): Promise<SubmissionRecord[]> {
-    let queryText = SUBMISSION_SELECT_SQL
+  async findAll(filter?: string | { employeeId?: string; submittedByUserId?: number }): Promise<SubmissionRecord[]> {
+    let queryText = `${SUBMISSION_SELECT_SQL} WHERE d.record_kind = 'SUBMISSION'`
     const params: any[] = []
+    const employeeId = typeof filter === 'string' ? filter : filter?.employeeId
+    const submittedByUserId = typeof filter === 'object' ? filter?.submittedByUserId : undefined
 
-    if (employeeId) {
-      queryText += ` WHERE e.employee_no = $1 OR (d.employee_id::text = $1 AND $1 ~ '^[0-9]+$')`
+    const ownerClauses: string[] = []
+    if (employeeId && !/^USR-/i.test(employeeId.trim())) {
       params.push(employeeId.trim())
+      const idx = params.length
+      ownerClauses.push(`e.employee_no = $${idx} OR (d.employee_id::text = $${idx} AND $${idx} ~ '^[0-9]+$')`)
+    }
+    if (submittedByUserId) {
+      params.push(submittedByUserId)
+      ownerClauses.push(`d.submitted_by = $${params.length}`)
+    }
+    if (ownerClauses.length > 0) {
+      queryText += ` AND (${ownerClauses.join(' OR ')})`
     }
 
     queryText += ` ORDER BY d.id DESC`
@@ -154,7 +246,10 @@ export const attachmentsService = {
     const numId = extractNumericSubmissionId(id)
     if (numId === null) return undefined
 
-    const res = await pool.query(`${SUBMISSION_SELECT_SQL} WHERE d.id = $1 LIMIT 1`, [numId])
+    const res = await pool.query(
+      `${SUBMISSION_SELECT_SQL} WHERE d.id = $1 AND d.record_kind = 'SUBMISSION' LIMIT 1`,
+      [numId],
+    )
     if (res.rows.length === 0) return undefined
     return mapSubmissionRow(res.rows[0])
   },
@@ -164,27 +259,102 @@ export const attachmentsService = {
     actingUserId?: number | null,
     ip?: string | null,
   ): Promise<SubmissionRecord> {
-    const empRes = await pool.query(
-      `SELECT e.id, e.employee_no, e.employment_type,
-              TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
-              a.office_id
-       FROM employees e
-       LEFT JOIN LATERAL (
-         SELECT office_id FROM appointments WHERE employee_id = e.id ORDER BY effective_from DESC, id DESC LIMIT 1
-       ) a ON TRUE
-       WHERE e.employee_no = $1 OR (e.id::text = $1 AND $1 ~ '^[0-9]+$')
-       LIMIT 1`,
-      [String(data.employeeId)],
-    )
+    let emp: {
+      id: number
+      employee_no: string
+      employment_type: string | null
+      full_name: string
+      office_id: number | null
+    } | null = null
 
-    if (empRes.rows.length === 0) {
+    const candidateEmp = data.employeeId ? String(data.employeeId).trim() : ''
+    if (candidateEmp && !/^USR-/i.test(candidateEmp)) {
+      const empRes = await pool.query(
+        `SELECT e.id, e.employee_no, e.employment_type,
+                TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
+                a.office_id
+         FROM employees e
+         LEFT JOIN LATERAL (
+           SELECT office_id FROM appointments WHERE employee_id = e.id ORDER BY effective_from DESC, id DESC LIMIT 1
+         ) a ON TRUE
+         WHERE e.employee_no = $1 OR (e.id::text = $1 AND $1 ~ '^[0-9]+$')
+         LIMIT 1`,
+        [candidateEmp],
+      )
+      if (empRes.rows.length > 0) {
+        emp = empRes.rows[0]
+      }
+    }
+
+    if (!emp && actingUserId) {
+      const empRes = await pool.query(
+        `SELECT e.id, e.employee_no, e.employment_type,
+                TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
+                a.office_id
+         FROM users u
+         JOIN employees e ON e.id = u.employee_id
+         LEFT JOIN LATERAL (
+           SELECT office_id FROM appointments WHERE employee_id = e.id ORDER BY effective_from DESC, id DESC LIMIT 1
+         ) a ON TRUE
+         WHERE u.id = $1
+         LIMIT 1`,
+        [actingUserId],
+      )
+      if (empRes.rows.length > 0) {
+        emp = empRes.rows[0]
+      }
+    }
+
+    if (!emp && !actingUserId) {
       throw new Error(`Employee ${data.employeeId} not found.`)
     }
 
-    const emp = empRes.rows[0]
-    const firstFilename = data.attachments?.[0]?.filename || 'document.pdf'
-    const docTypeName = data.attachments?.[0]?.documentType || 'Supporting Document'
+    const nowIso = new Date().toISOString()
+    const todayIso = nowIso.split('T')[0]
+    const normalizedAttachments: VerificationAttachment[] =
+      data.attachments && data.attachments.length > 0
+        ? data.attachments.map((att) => ({
+            requirementId: att.requirementId || 'doc-primary',
+            filename: att.filename,
+            originalName: att.originalName,
+            documentType: att.documentType || 'Supporting Document',
+            available: att.available !== false,
+            previewAvailable: att.previewAvailable !== false,
+            uploadedAt: att.uploadedAt || nowIso,
+          }))
+        : [
+            {
+              requirementId: 'doc-primary',
+              filename: 'document.pdf',
+              documentType: 'Supporting Document',
+              available: false,
+              previewAvailable: false,
+              uploadedAt: nowIso,
+            },
+          ]
+
+    const firstFilename = normalizedAttachments[0]?.filename || 'document.pdf'
+    const docTypeName =
+      Array.from(new Set(normalizedAttachments.map((a) => a.documentType).filter(Boolean)))
+        .join(', ')
+        .slice(0, 150) || 'Supporting Document'
+    const payrollTypeId = (data.payrollType || 'Regular Monthly Payroll').slice(0, 100)
     const statusCode = (data.status || 'Submitted').toUpperCase()
+    const initialVersions: DocumentVersion[] =
+      data.versions && data.versions.length > 0
+        ? data.versions
+        : [
+            {
+              version: 1,
+              submittedOn: todayIso,
+              files: normalizedAttachments.map((a) => a.originalName || a.filename),
+            },
+          ]
+    const historyPayload = {
+      attachments: normalizedAttachments,
+      versions: initialVersions,
+      resubmittedOn: data.resubmittedOn || [],
+    }
 
     const client = await pool.connect()
     try {
@@ -193,7 +363,7 @@ export const attachmentsService = {
       const periodLabel = data.period || 'November 2026'
 
       const officeId =
-        emp.office_id ||
+        emp?.office_id ||
         Number((await client.query(`SELECT id FROM offices ORDER BY id ASC LIMIT 1`)).rows[0].id)
 
       const submittedBy =
@@ -210,27 +380,31 @@ export const attachmentsService = {
             .rows[0].id,
       )
 
-      const isRequired = ['daily time record (dtr)', 'accomplishment report'].includes(docTypeName.toLowerCase())
+      const isRequired = ['daily time record (dtr)', 'faculty service record (fsr)', 'accomplishment report', 'individual weekly accomplishment report (iwar)'].some((k) =>
+        docTypeName.toLowerCase().includes(k),
+      )
 
       const docRes = await client.query(
         `INSERT INTO documents (
-           period_label, office_id, employee_id, submitted_by,
+           record_kind, payroll_type_id, period_label, office_id, employee_id, submitted_by,
            document_type, employment_type, is_required,
-           file_path, is_complete, remarks,
+           file_path, is_complete, remarks, history,
            submitted_at, is_late, status_id
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, CURRENT_TIMESTAMP, $10, $11)
+         VALUES ('SUBMISSION', $1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, $10, $11::jsonb, CURRENT_TIMESTAMP, $12, $13)
          RETURNING id`,
         [
+          payrollTypeId,
           periodLabel,
           officeId,
-          emp.id,
+          emp?.id ?? null,
           submittedBy,
           docTypeName,
-          emp.employment_type || null,
+          emp?.employment_type || null,
           isRequired,
           `/uploads/${firstFilename}`,
           data.remark || null,
+          JSON.stringify(historyPayload),
           statusCode === 'LATE',
           statusId,
         ],
@@ -239,8 +413,8 @@ export const attachmentsService = {
 
       await auditService.logAction(
         submittedBy,
-        `Created submission SUB-${submissionId} for ${emp.full_name}`,
-        { submissionId, employeeNo: emp.employee_no, status: data.status || 'Submitted' },
+        `Created submission SUB-${submissionId} for ${emp?.full_name || `user #${submittedBy}`}`,
+        { submissionId, employeeNo: emp?.employee_no || null, payrollType: payrollTypeId, status: data.status || 'Submitted' },
         ip || null,
         'DOCUMENT_SUBMISSION',
         submissionId,
@@ -289,6 +463,62 @@ export const attachmentsService = {
           updateData.remark,
           numId,
         ])
+      }
+
+      if (
+        updateData.attachments !== undefined ||
+        updateData.versions !== undefined ||
+        updateData.resubmittedOn !== undefined ||
+        updateData.returnInfo !== undefined ||
+        updateData.transmittal !== undefined
+      ) {
+        const rawNextAttachments = updateData.attachments ?? existing.attachments ?? []
+        const nextAttachments = rawNextAttachments.map((att: any) => {
+          const serverFilename = String(att.storedFilename || att.filename)
+          const humanName = att.originalName
+            ? String(att.originalName)
+            : att.storedFilename && att.filename
+              ? String(att.filename)
+              : undefined
+          return {
+            ...att,
+            filename: serverFilename,
+            storedFilename: serverFilename,
+            ...(humanName ? { originalName: humanName } : {}),
+          }
+        })
+        const nextVersions = updateData.versions ?? existing.versions ?? []
+        const nextResubmittedOn = updateData.resubmittedOn ?? existing.resubmittedOn ?? []
+        const nextReturnInfo = updateData.returnInfo ?? existing.returnInfo
+        const nextTransmittal = updateData.transmittal ?? existing.transmittal
+        const nextHistory: Record<string, any> = {
+          attachments: nextAttachments,
+          versions: nextVersions,
+          resubmittedOn: nextResubmittedOn,
+          ...(nextReturnInfo ? { returnInfo: nextReturnInfo } : {}),
+          ...(nextTransmittal ? { transmittal: nextTransmittal } : {}),
+        }
+        const firstFilename = nextAttachments[0]?.storedFilename || nextAttachments[0]?.filename
+        const docTypesSummary = Array.from(
+          new Set(nextAttachments.map((a) => a.documentType).filter(Boolean)),
+        )
+          .join(', ')
+          .slice(0, 150)
+
+        await client.query(
+          `UPDATE documents
+           SET history = $1::jsonb,
+               file_path = COALESCE($2, file_path),
+               document_type = COALESCE(NULLIF($3, ''), document_type),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $4`,
+          [
+            JSON.stringify(nextHistory),
+            firstFilename ? `/uploads/${firstFilename}` : null,
+            docTypesSummary,
+            numId,
+          ],
+        )
       }
 
       const verifierId =

@@ -13,7 +13,7 @@ router.get('/:id', attachmentsController.getById)
 router.post('/', attachmentsController.create)
 router.put(
   '/:id',
-  authorize('Immediate Supervisor', 'HR Office', 'System Administrator'),
+  authorize('Employee', 'Immediate Supervisor', 'HR Office', 'System Administrator'),
   attachmentsController.update,
 )
 

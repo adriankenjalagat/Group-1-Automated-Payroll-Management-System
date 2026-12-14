@@ -6,6 +6,7 @@ import employeesRoutes from './modules/employees/employees.routes'
 import attachmentsRoutes from './modules/attachments/attachments.routes'
 import attendanceRoutes from './modules/attendance/attendance.routes'
 import payrollRoutes from './modules/payroll/payroll.routes'
+import payrollRequirementsRoutes from './modules/payroll/payrollRequirements.routes'
 import approvalsRoutes from './modules/approvals/approvals.routes'
 import disbursementRoutes from './modules/disbursement/disbursement.routes'
 import payslipsRoutes from './modules/payslips/payslips.routes'
@@ -79,6 +80,7 @@ const routes: Array<[string, express.Router]> = [
   ['/attachments', attachmentsRoutes],
   ['/attendance', attendanceRoutes],
   ['/payroll', payrollRoutes],
+  ['/payroll-requirements', payrollRequirementsRoutes],
   ['/approvals', approvalsRoutes],
   ['/disbursement', disbursementRoutes],
   ['/payslips', payslipsRoutes],

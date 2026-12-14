@@ -242,7 +242,26 @@ const PAYROLL_SELECT_SQL = `
 `
 
 function mapPayrollRow(row: any): PayrollRecord {
-  const locked = row.status_code === 'APPROVED' || row.status_code === 'DISBURSED'
+  const draftMeta =
+    row.breakdown && typeof row.breakdown === 'object' && row.breakdown.draftMeta
+      ? row.breakdown.draftMeta
+      : undefined
+  const isDraft = row.status_code === 'DRAFT' && draftMeta?.stage !== 'For Approval'
+  const isFinalLocked = row.status_code === 'APPROVED' || row.status_code === 'DISBURSED'
+  const isApprovalLocked =
+    isFinalLocked ||
+    row.status_code === 'PENDING' ||
+    draftMeta?.stage === 'For Approval'
+  const derivedStage =
+    draftMeta?.stage ||
+    (isDraft
+      ? 'Draft'
+      : isFinalLocked
+        ? 'Completed'
+        : row.status_code === 'RETURNED' || row.status_code === 'REJECTED'
+          ? 'Returned'
+          : row.current_stage_name || 'For Approval')
+
   return {
     id: Number(row.id),
     employeeId: row.employee_no || String(row.employee_db_id || ''),
@@ -253,17 +272,21 @@ function mapPayrollRow(row: any): PayrollRecord {
     deductions: parseFloat(row.total_deductions) || 0,
     netPay: parseFloat(row.net_pay) || 0,
     status: row.status_name || 'Pending',
-    payrollTypeId: String(row.emp_type_code || 'REGULAR').toLowerCase(),
-    payrollTypeName: row.emp_type_code || 'REGULAR',
-    fundSource: row.fund_code || 'F01',
+    payrollTypeId: draftMeta?.payrollTypeId || String(row.emp_type_code || 'REGULAR').toLowerCase(),
+    payrollTypeName: draftMeta?.payrollTypeName || row.emp_type_code || 'REGULAR',
+    fundSource: draftMeta?.fundSource || row.fund_code || 'F01',
     payBasis: row.daily_rate ? 'Daily' : row.hourly_rate ? 'Hourly' : 'Monthly',
     basicPay: parseFloat(row.monthly_rate || row.gross_pay) || 0,
     attendanceDeductions: parseFloat(row.late_undertime_deduction) || 0,
     breakdown: row.breakdown && Object.keys(row.breakdown).length > 0 ? row.breakdown : undefined,
-    locked,
-    stage: locked ? 'Completed' : row.current_stage_name || 'Cost Center Signatory',
-    currentApprovalHolder: locked ? 'Completed' : row.current_stage_name || 'Cost Center Signatory',
-    readyForDv: locked,
+    locked: isApprovalLocked,
+    stage: derivedStage,
+    currentApprovalHolder: isFinalLocked
+      ? 'Completed'
+      : isDraft
+        ? undefined
+        : row.current_stage_name || 'Cost Center Signatory',
+    readyForDv: isFinalLocked,
     computationVersion: 1,
     corrections: [],
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined,
@@ -311,6 +334,8 @@ export const payrollService = {
       adjustments?: number
       otherDeductions?: DeductionItem[]
       isProratedFirstSalary?: boolean
+      status?: 'Draft' | 'Pending'
+      draftMeta?: Record<string, any>
     },
     actingUserId?: number | null,
     ip?: string | null,
@@ -368,11 +393,25 @@ export const payrollService = {
       })
 
       const periodLabel = input.period || 'November 2026'
+      const targetStatusCode = input.status === 'Draft' ? 'DRAFT' : 'PENDING'
 
-      const pendingStId = (
-        await client.query(`SELECT id FROM statuses WHERE category = 'PAYROLL' AND code = 'PENDING' LIMIT 1`)
-      ).rows[0].id
+      const statusRes = await client.query(
+        `SELECT id FROM statuses WHERE category = 'PAYROLL' AND code = $1 LIMIT 1`,
+        [targetStatusCode],
+      )
+      const statusId = Number(
+        statusRes.rows[0]?.id ??
+          (await client.query(`SELECT id FROM statuses WHERE category = 'PAYROLL' AND code = 'PENDING' LIMIT 1`))
+            .rows[0].id,
+      )
       const batchNo = `PB-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+      const finalGross = input.grossPay ?? breakdown.grossPay
+      const finalDeductions = input.deductions ?? breakdown.totalDeductions
+      const finalNet = input.netPay ?? breakdown.netPay
+      const storedBreakdown = {
+        ...breakdown,
+        ...(input.draftMeta ? { draftMeta: input.draftMeta } : {}),
+      }
 
       const payrollIns = await client.query(
         `INSERT INTO payrolls (
@@ -398,35 +437,38 @@ export const payrollService = {
           input.daysWorked ?? 22,
           input.absences ?? 0,
           breakdown.attendanceDeductions.totalAttendanceDeductions,
-          breakdown.grossPay,
-          breakdown.totalDeductions,
-          breakdown.netPay,
-          JSON.stringify(breakdown),
-          pendingStId,
+          finalGross,
+          finalDeductions,
+          finalNet,
+          JSON.stringify(storedBreakdown),
+          statusId,
         ],
       )
       const payrollId = Number(payrollIns.rows[0].id)
 
-      // Initialize approval_request
-      const appPendSt = (
-        await client.query(`SELECT id FROM statuses WHERE category = 'APPROVAL' AND code = 'PENDING' LIMIT 1`)
-      ).rows[0]?.id
+      // Initialize approval_request when marked Pending / For Approval
       const reqBy =
         actingUserId ||
         Number((await client.query(`SELECT id FROM users ORDER BY id ASC LIMIT 1`)).rows[0].id)
 
-      if (appPendSt) {
-        await client.query(
-          `INSERT INTO approval_requests (document_type, entity_type, entity_id, current_step, status_id, requested_by)
-           VALUES ('PAYROLL', 'PAYROLL', $1, 1, $2, $3)`,
-          [payrollId, appPendSt, reqBy],
-        )
+      if (targetStatusCode === 'PENDING') {
+        const appPendSt = (
+          await client.query(`SELECT id FROM statuses WHERE category = 'APPROVAL' AND code = 'PENDING' LIMIT 1`)
+        ).rows[0]?.id
+
+        if (appPendSt) {
+          await client.query(
+            `INSERT INTO approval_requests (document_type, entity_type, entity_id, current_step, status_id, requested_by)
+             VALUES ('PAYROLL', 'PAYROLL', $1, 1, $2, $3)`,
+            [payrollId, appPendSt, reqBy],
+          )
+        }
       }
 
       await auditService.logAction(
         reqBy,
-        `Created payroll #${payrollId} for ${appt.full_name} (${input.period})`,
-        { payrollId, period: input.period, netPay: breakdown.netPay },
+        `Created payroll #${payrollId} (${targetStatusCode}) for ${appt.full_name} (${input.period})`,
+        { payrollId, period: input.period, netPay: finalNet, status: targetStatusCode },
         ip || null,
         'PAYROLL',
         payrollId,
@@ -566,6 +608,106 @@ export const payrollService = {
         actingUserId || null,
         `Locked payroll #${id}`,
         { payrollId: id, status: 'Approved', locked: true },
+        ip || null,
+        'PAYROLL',
+        id,
+      )
+
+      await client.query('COMMIT')
+      return (await payrollService.findById(id))!
+    } catch (err) {
+      await client.query('ROLLBACK')
+      throw err
+    } finally {
+      client.release()
+    }
+  },
+
+  async submitForApproval(
+    id: number,
+    data: {
+      grossPay?: number
+      deductions?: number
+      netPay?: number
+      draftMeta?: Record<string, any>
+    },
+    actingUserId?: number | null,
+    ip?: string | null,
+  ): Promise<PayrollRecord> {
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+
+      const pRes = await client.query(`SELECT * FROM payrolls WHERE id = $1 FOR UPDATE`, [id])
+      if (pRes.rows.length === 0) {
+        const err = new Error(`Payroll record #${id} not found.`)
+        ;(err as any).statusCode = 404
+        throw err
+      }
+
+      const existingRow = pRes.rows[0]
+      const currentBreakdown =
+        existingRow.breakdown && typeof existingRow.breakdown === 'object'
+          ? existingRow.breakdown
+          : {}
+      const nextDraftMeta = {
+        ...(currentBreakdown.draftMeta || {}),
+        ...(data.draftMeta || {}),
+        stage: 'For Approval',
+      }
+      const nextBreakdown = {
+        ...currentBreakdown,
+        draftMeta: nextDraftMeta,
+      }
+
+      const pendingStId = (
+        await client.query(`SELECT id FROM statuses WHERE category = 'PAYROLL' AND code = 'PENDING' LIMIT 1`)
+      ).rows[0].id
+
+      await client.query(
+        `UPDATE payrolls
+         SET status_id = $1,
+             gross_pay = COALESCE($2, gross_pay),
+             total_deductions = COALESCE($3, total_deductions),
+             net_pay = COALESCE($4, net_pay),
+             breakdown = $5::jsonb,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $6`,
+        [
+          pendingStId,
+          data.grossPay ?? null,
+          data.deductions ?? null,
+          data.netPay ?? null,
+          JSON.stringify(nextBreakdown),
+          id,
+        ],
+      )
+
+      const existingReq = await client.query(
+        `SELECT id FROM approval_requests WHERE entity_type = 'PAYROLL' AND entity_id = $1 LIMIT 1`,
+        [id],
+      )
+      const reqBy =
+        actingUserId ||
+        Number((await client.query(`SELECT id FROM users ORDER BY id ASC LIMIT 1`)).rows[0].id)
+
+      if (existingReq.rows.length === 0) {
+        const appPendSt = (
+          await client.query(`SELECT id FROM statuses WHERE category = 'APPROVAL' AND code = 'PENDING' LIMIT 1`)
+        ).rows[0]?.id
+        if (appPendSt) {
+          await client.query(
+            `INSERT INTO approval_requests (document_type, entity_type, entity_id, current_step, status_id, requested_by)
+             VALUES ('PAYROLL', 'PAYROLL', $1, 1, $2, $3)`,
+            [id, appPendSt, reqBy],
+          )
+        }
+      }
+
+      await auditService.logAction(
+        reqBy,
+        `Marked payroll #${id} For Approval`,
+        { payrollId: id, stage: 'For Approval' },
         ip || null,
         'PAYROLL',
         id,

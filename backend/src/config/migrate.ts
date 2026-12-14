@@ -449,8 +449,69 @@ export async function runMigrations(): Promise<void> {
       `)
     }
 
+    // 2h. If upgrading an existing DB with separate `document_requirements` or older `documents` columns, merge into `documents` BEFORE schema.sql
+    await client.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'documents') THEN
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS record_kind VARCHAR(20) NOT NULL DEFAULT 'SUBMISSION';
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS payroll_type_id VARCHAR(100) NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS description TEXT NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS requirement_type VARCHAR(20) NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS trigger_condition VARCHAR(100) NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS source VARCHAR(255) NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS confirming_office VARCHAR(200) NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS confirmation VARCHAR(50) NULL DEFAULT 'Pending Confirmation';
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS effective_date DATE NULL;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+          ALTER TABLE documents ALTER COLUMN office_id DROP NOT NULL;
+          ALTER TABLE documents ALTER COLUMN employee_id DROP NOT NULL;
+          ALTER TABLE documents ALTER COLUMN submitted_by DROP NOT NULL;
+          ALTER TABLE documents ALTER COLUMN status_id DROP NOT NULL;
+        END IF;
+
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'document_requirements')
+           AND EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'documents') THEN
+          INSERT INTO documents (
+            record_kind, payroll_type_id, document_type, description, requirement_type,
+            trigger_condition, source, confirming_office, confirmation, effective_date,
+            is_required, is_active, history, submitted_at, updated_at
+          )
+          SELECT
+            'REQUIREMENT',
+            dr.payroll_type_id,
+            dr.name,
+            dr.description,
+            dr.requirement_type,
+            dr.trigger_condition,
+            dr.source,
+            dr.office,
+            dr.confirmation,
+            dr.effective_date,
+            (dr.requirement_type = 'Mandatory'),
+            dr.is_active,
+            dr.history,
+            dr.created_at,
+            dr.updated_at
+          FROM document_requirements dr
+          WHERE NOT EXISTS (
+            SELECT 1 FROM documents d
+            WHERE d.record_kind = 'REQUIREMENT'
+              AND d.payroll_type_id = dr.payroll_type_id
+              AND LOWER(d.document_type) = LOWER(dr.name)
+              AND COALESCE(d.trigger_condition, '') = COALESCE(dr.trigger_condition, '')
+          );
+
+          DROP TABLE IF EXISTS document_requirements CASCADE;
+        END IF;
+      END $$;
+    `)
+
     // 3. Apply the 32-table normalized PostgreSQL schema directly in `public`
-    console.log('[Migration] Applying 32-table normalized schema.sql (payroll_periods merged into payrolls)...')
+    console.log('[Migration] Applying 32-table normalized schema.sql (documents unified)...')
     await client.query(readSqlFile('schema.sql'))
 
     // 3b. Ensure users.profile_photo exists on existing databases upgraded in-place
@@ -544,6 +605,64 @@ export async function runMigrations(): Promise<void> {
         ('OTHER_DED', 'Other Deductions', 'DEDUCTION', FALSE, 'FIXED')
       ON CONFLICT (code) DO NOTHING;
     `)
+
+    // Default document requirements for Permanent Faculty if empty
+    const reqCount = await client.query(`SELECT COUNT(*)::int AS cnt FROM documents WHERE record_kind = 'REQUIREMENT'`)
+    if (reqCount.rows[0].cnt === 0) {
+      const defaultReqs: Array<[string, string, string, string | null]> = [
+        [
+          'Faculty Service Record (FSR)',
+          'Primary faculty service record referenced by the general employee submission procedure.',
+          'Mandatory',
+          null,
+        ],
+        [
+          'Approved Travel Order',
+          'Conditional supporting document associated with Official Travel.',
+          'Conditional',
+          'Official Travel',
+        ],
+        [
+          'Certificate of Appearance',
+          'Conditional supporting document associated with Official Travel.',
+          'Conditional',
+          'Official Travel',
+        ],
+        [
+          'Approved Leave Application',
+          'Conditional supporting document associated with Leave of Absence.',
+          'Conditional',
+          'Leave of Absence',
+        ],
+        [
+          'Approved CTO Form',
+          'Conditional supporting document associated with Compensatory Time-Off.',
+          'Conditional',
+          'Compensatory Time-Off (CTO)',
+        ],
+      ]
+      for (const [name, desc, reqType, trigger] of defaultReqs) {
+        await client.query(
+          `INSERT INTO documents (
+             record_kind, payroll_type_id, document_type, description, requirement_type,
+             trigger_condition, source, confirming_office, confirmation, is_required, is_active, history
+           ) VALUES (
+             'REQUIREMENT', 'permanent-faculty', $1, $2, $3, $4,
+             'General employee submission procedure', 'Concerned university office',
+             'Pending Confirmation', $5, TRUE, $6::jsonb
+           )
+           ON CONFLICT DO NOTHING`,
+          [
+            name,
+            desc,
+            reqType,
+            trigger,
+            reqType === 'Mandatory',
+            JSON.stringify(['Added to the configuration from the general procedure reference.']),
+          ],
+        )
+      }
+    }
 
     // Default approval workflow (5 baseline steps) if empty
     const wfCount = await client.query('SELECT COUNT(*)::int AS cnt FROM workflows')

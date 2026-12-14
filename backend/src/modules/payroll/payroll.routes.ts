@@ -56,6 +56,12 @@ router.put(
 )
 
 router.put(
+  '/:id/submit',
+  authorize('Accounting', 'System Administrator'),
+  payrollController.submitForApproval,
+)
+
+router.put(
   '/:id/lock',
   authorize('Accounting', 'Accountant', 'Office of the Chancellor', 'System Administrator'),
   payrollController.lock,
