@@ -4,6 +4,7 @@ import { Alert, Button, Icon, TextField, type IconName } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
 import { demoFlag } from "../demoFlags"
 import { Pagination, usePaged } from "./ui"
+import { UploadedFilePreview } from "../shared/UploadedFilePreview"
 import { PayrollTimeline, buildSubmissionTimeline } from "../shared/PayrollTimeline"
 import {
   activeRequirements,
@@ -34,6 +35,7 @@ export type VerificationStatus = typeof STATUSES[number]
 export type VerificationAttachment = {
   requirementId: string
   filename: string
+  storedFilename?: string
   documentType: string
   available: boolean
   previewAvailable: boolean
@@ -124,22 +126,38 @@ export const initialVerificationSubmissions: VerificationSubmission[] = []
 type DataState = "loaded" | "empty" | "error"
 type Tab = "verify" | "reviewed"
 
-const dateTime = new Intl.DateTimeFormat("en-PH", {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-})
-const tableDate = new Intl.DateTimeFormat("en-PH", {
-  month: "short",
-  day: "numeric",
-  year: "2-digit",
-})
-const tableTime = new Intl.DateTimeFormat("en-PH", {
-  hour: "numeric",
-  minute: "2-digit",
-})
+function safeFormatter(fmt: Intl.DateTimeFormat) {
+  return {
+    format(value: Date | number | undefined) {
+      if (value === undefined) return "Not recorded"
+      const d = value instanceof Date ? value : new Date(value)
+      return Number.isNaN(d.getTime()) ? "Not recorded" : fmt.format(d)
+    },
+  }
+}
+
+const dateTime = safeFormatter(
+  new Intl.DateTimeFormat("en-PH", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }),
+)
+const tableDate = safeFormatter(
+  new Intl.DateTimeFormat("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "2-digit",
+  }),
+)
+const tableTime = safeFormatter(
+  new Intl.DateTimeFormat("en-PH", {
+    hour: "numeric",
+    minute: "2-digit",
+  }),
+)
 
 function StatusBadge({ status }: { status: VerificationStatus }) {
   const styles: Record<
@@ -220,39 +238,30 @@ function attachmentFor(
 }
 
 function DocumentPreview({
+  submissionId,
   requirement,
   attachment,
   onClose,
 }: {
+  submissionId: string
   requirement: DocumentRequirement
   attachment: VerificationAttachment
   onClose: () => void
 }) {
   return (
-    <Modal title="Document Preview" onClose={onClose}>
-      
-      <dl className="mt-5 grid gap-4">
+    <Modal title="Document Preview" onClose={onClose} wide>
+      <dl className="mt-5 grid gap-4 sm:grid-cols-3">
         <DataPoint label="Document" value={requirement.name} />
         <DataPoint label="Filename" value={attachment.filename} />
         <DataPoint label="Document Type" value={attachment.documentType} />
       </dl>
       <div className="mt-5">
-        {attachment.previewAvailable ? (
-          <Alert tone="info" title="metadata preview">
-            The attachment is marked available. Official document
-            contents are not generated or displayed in the system.
-          </Alert>
-        ) : (
-          <Alert tone="warning" title="Preview unavailable">
-            The attachment metadata is available, but this file does
-            not have a supported preview.
-          </Alert>
-        )}
+        <UploadedFilePreview
+          submissionId={submissionId}
+          filename={attachment.filename}
+          storedFilename={attachment.storedFilename}
+        />
       </div>
-      <p className="mt-4 text-xs leading-relaxed text-text-muted">
-        Read-only. HR cannot edit, replace, or re-upload employee files from
-        this workspace.
-      </p>
       <div className="mt-5 flex justify-end">
         <Button type="button" variant="secondary" onClick={onClose}>
           Close
@@ -971,6 +980,7 @@ function ReviewWorkspace({
 
       {selectedRequirement && selectedAttachment && (
         <DocumentPreview
+          submissionId={submission.id}
           requirement={selectedRequirement}
           attachment={selectedAttachment}
           onClose={() => setDocumentId(null)}
@@ -1010,6 +1020,7 @@ export function DocumentVerification({
   initialTab = "verify",
   reviewer,
   onNavigate,
+  onSubmissionChanged,
   /** HR user recorded on local review decisions. */
 }: {
   employees: HrEmployee[]
@@ -1018,6 +1029,7 @@ export function DocumentVerification({
   initialTab?: Tab
   reviewer?: string
   onNavigate?: (page: string, tab?: string) => void
+  onSubmissionChanged?: (submission: VerificationSubmission) => void
 }) {
   const [tab, setTab] = useState<Tab>(initialTab)
   const [query, setQuery] = useState("")
@@ -1030,8 +1042,33 @@ export function DocumentVerification({
   const [dataState, setDataState] = useState<DataState>("loaded")
 
   const selected = submissions.find((item) => item.id === selectedId)
-  const selectedEmployee = selected
-    ? employees.find((employee) => employee.employeeId === selected.employeeId)
+  const selectedEmployee: HrEmployee | undefined = selected
+    ? employees.find((employee) => employee.employeeId === selected.employeeId) ?? {
+        employeeId: selected.employeeId,
+        name: selected.employeeId,
+        classification: selected.payrollTypeId.includes("faculty") ? "Faculty" : "Staff",
+        employmentType: "Permanent",
+        position: "Employee",
+        office: "University Office",
+        supervisor: selected.supervisorValidation.supervisor || "Immediate Supervisor",
+        employmentStatus: "Active",
+        appointmentStart: "",
+        appointmentEnd: "",
+        fundSource: "F01",
+        payBasis: "Monthly",
+        applicableRate: "0",
+        assignments: [
+          {
+            id: `FALLBACK-${selected.id}`,
+            payrollTypeId: selected.payrollTypeId,
+            effectiveDate: "",
+            status: "Active",
+            verificationNote: "Resolved from submission record.",
+            fundSource: "F01",
+          },
+        ],
+        history: [],
+      }
     : undefined
 
   const records = dataState === "loaded" ? submissions : []
@@ -1115,27 +1152,29 @@ export function DocumentVerification({
     affectedRequirement?: string,
   ) => {
     if (!selected || selected.status !== "Validated") return
+    const updatedSubmission: VerificationSubmission = {
+      ...selected,
+      status: outcome,
+      hrDecision: {
+        outcome,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: reviewer,
+        remarks,
+        affectedRequirement: affectedRequirement || undefined,
+      },
+    }
     setSubmissions((items) =>
       items.map((item) =>
         item.id === selected.id && item.status === "Validated"
-          ? {
-              ...item,
-              status: outcome,
-              hrDecision: {
-                outcome,
-                reviewedAt: new Date().toISOString(),
-                reviewedBy: reviewer,
-                remarks,
-                affectedRequirement: affectedRequirement || undefined,
-              },
-            }
+          ? updatedSubmission
           : item,
       ),
     )
+    onSubmissionChanged?.(updatedSubmission)
     setNotice(
       outcome === "Verified"
         ? "Submission marked Verified and ready for HR Transmittal."
-        : "Submission returned in the with remarks. No notification was sent.",
+        : "Submission returned with remarks to the employee.",
     )
     setSelectedId(null)
     setTab("reviewed")

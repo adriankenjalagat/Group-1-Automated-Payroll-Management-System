@@ -3,8 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiClient } from '../api/client'
 import logo from '../assets/logo.png'
 import { Button, Icon, type IconName } from '../MsuPayroll'
-import type { MockUser, Role } from '../auth/mockData'
-import { DevUserSwitcher } from '../portal/shared/DevUserSwitcher'
+import type { MockUser } from '../auth/mockData'
 import { Dashboard } from './Dashboard'
 import {
   UserManagement,
@@ -14,37 +13,31 @@ import {
 import { PayrollConfiguration } from './PayrollConfiguration'
 import { AuditLogs } from './AuditLogs'
 import { MyAccount, profileFor } from '../account/MyAccount'
-import { seedActivity, seedNotifications, seedUsers, formatDateTime, type Activity, type AdminUser } from './data'
+import { formatDateTime, type Activity, type AdminUser } from './data'
 import { Toasts, type ToastItem } from './ui'
 import {
   PortalAccountMenu,
-  PortalHeaderBell,
-  PortalNotificationsPage,
   PortalPageHeader,
   ThemeToggle,
   useTheme,
-  type PortalNoticeItem,
 } from '../portal/shared/PortalUi'
 
-export type Page = 'dashboard' | 'users' | 'payroll' | 'audit' | 'notifications' | 'account'
+export type Page = 'dashboard' | 'users' | 'payroll' | 'audit' | 'account'
 
 const nav: { page: Page; label: string; icon: IconName }[] = [
   { page: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { page: 'users', label: 'User Management', icon: 'users' },
   { page: 'payroll', label: 'Payroll Configuration', icon: 'sliders' },
   { page: 'audit', label: 'Audit Logs', icon: 'clipboard' },
-  { page: 'notifications', label: 'Notifications', icon: 'bell' },
   { page: 'account', label: 'My Account', icon: 'user' },
 ]
 
 export function AdminPortal({
   user,
   onSignOut,
-  onSwitchUser,
 }: {
   user: MockUser
   onSignOut: () => void
-  onSwitchUser?: (user: MockUser, role: Role) => void
 }) {
   const [dark, setDark] = useTheme()
   const [page, setPage] = useState<Page>('dashboard')
@@ -54,7 +47,6 @@ export function AdminPortal({
   const [activity, setActivity] = useState<Activity[]>([])
   const [preset, setPreset] = useState<UserPreset>({})
   const [toasts, setToasts] = useState<ToastItem[]>([])
-  const [notifications, setNotifications] = useState<PortalNoticeItem[]>([])
   const first = useRef(true)
   const toastId = useRef(0)
 
@@ -116,12 +108,6 @@ export function AdminPortal({
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), [])
 
-  const unreadCount = notifications.filter((n) => !n.read).length
-  const markRead = (id: string) =>
-    setNotifications((items) => items.map((n) => (n.id === id ? { ...n, read: true } : n)))
-  const markAllRead = () =>
-    setNotifications((items) => items.map((n) => ({ ...n, read: true })))
-
   return (
     <div className={dark ? 'dark' : undefined}>
       <div className="min-h-dvh bg-canvas text-text flex">
@@ -163,13 +149,6 @@ export function AdminPortal({
                 </nav>
               </div>
               <div className="mt-auto">
-                {onSwitchUser && (
-                  <DevUserSwitcher
-                    currentUsername={user.username}
-                    currentRole="System Administrator"
-                    onSwitch={onSwitchUser}
-                  />
-                )}
                 <div className="border-t border-border px-5 py-4">
                   <p className="text-xs uppercase tracking-wider font-semibold text-text-muted">Access Level</p>
                   <p className="mt-1 text-sm font-semibold text-text">System Administrator</p>
@@ -203,12 +182,6 @@ export function AdminPortal({
                   {' '}/ {nav.find((n) => n.page === page)?.label ?? 'Dashboard'}
                 </span>
               </p>
-              <PortalHeaderBell
-                unreadCount={unreadCount}
-                recent={notifications}
-                onOpenAll={() => go('notifications')}
-                onMarkAllRead={markAllRead}
-              />
               <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
               <PortalAccountMenu
                 user={user}
@@ -238,14 +211,6 @@ export function AdminPortal({
               )}
               {page === 'audit' && (
                 <AuditLogs activity={activity} />
-              )}
-              {page === 'notifications' && (
-                <PortalNotificationsPage
-                  subtitle="System account alerts, security notices, and administrative workflow updates."
-                  items={notifications}
-                  onMarkRead={markRead}
-                  onMarkAllRead={markAllRead}
-                />
               )}
               {page === 'account' && (
                 <div className="grid gap-6">

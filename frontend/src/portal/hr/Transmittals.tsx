@@ -4,6 +4,7 @@ import { Alert, Button, Icon, TextField } from '../../MsuPayroll'
 import { Modal, SelectField, Tag } from '../../admin/ui'
 import { activeRequirements, payrollTypeConfigs, type DocumentRequirement } from '../newSubmission/config'
 import { Pagination, usePaged } from './ui'
+import { UploadedFilePreview } from '../shared/UploadedFilePreview'
 import { PayrollTimeline, buildSubmissionTimeline } from '../shared/PayrollTimeline'
 import { currentAssignment, payrollConfig, type HrEmployee } from './hrData'
 import type { VerificationSubmission } from './DocumentVerification'
@@ -14,6 +15,7 @@ type DataState = 'loaded' | 'empty' | 'error'
 type AttachmentSnapshot = {
   requirementId: string
   filename: string
+  storedFilename?: string
   available: boolean
   previewAvailable: boolean
 }
@@ -48,9 +50,17 @@ export type TransmittalRecord = {
 export const initialTransmittals: TransmittalRecord[] = []
 
 
-const dateTime = new Intl.DateTimeFormat('en-PH', {
+const baseDateTime = new Intl.DateTimeFormat('en-PH', {
   year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 })
+
+const dateTime = {
+  format(value: Date | number | undefined) {
+    if (value === undefined) return 'Not recorded'
+    const d = value instanceof Date ? value : new Date(value)
+    return Number.isNaN(d.getTime()) ? 'Not recorded' : baseDateTime.format(d)
+  },
+}
 
 function DataPoint({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
   return (
@@ -136,20 +146,15 @@ function validationFor(records: EligibleRecord[], selectedIds: string[], transmi
   return { valid: selectedIds.length > 0 && errors.length === 0, errors, typeMismatch, periodMismatch, fundMismatch, duplicate, invalidStatus, alreadyTransmitted, missingInformation }
 }
 
-function DocumentPreview({ requirement, filename, previewAvailable, onClose }: { requirement: DocumentRequirement; filename: string; previewAvailable: boolean; onClose: () => void }) {
+function DocumentPreview({ submissionId, requirement, filename, storedFilename, onClose }: { submissionId: string; requirement: DocumentRequirement; filename: string; storedFilename?: string; onClose: () => void }) {
   return (
-    <Modal title="Document Preview" onClose={onClose}>
-      
-      <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
+    <Modal title="Document Preview" onClose={onClose} wide>
+      <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
         <DataPoint label="Document" value={requirement.name} />
         <DataPoint label="Filename" value={filename} />
       </dl>
       <div className="mt-4">
-        <Alert tone={previewAvailable ? 'info' : 'warning'} title={previewAvailable ? 'preview available' : 'File preview unavailable'}>
-          {previewAvailable
-            ? 'The file reference is available. Official document contents are not generated or edited in the system.'
-            : 'The attachment reference exists, but this file has no supported preview.'}
-        </Alert>
+        <UploadedFilePreview submissionId={submissionId} filename={filename} storedFilename={storedFilename} />
       </div>
       <div className="mt-5 flex justify-end"><Button type="button" variant="secondary" onClick={onClose}>Close Preview</Button></div>
     </Modal>
@@ -215,7 +220,7 @@ function SubmissionView({ record, onClose }: { record: EligibleRecord; onClose: 
         </section>
         <div className="mt-5 flex justify-end"><Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>
       </Modal>
-      {requirement && attachment && <DocumentPreview requirement={requirement} filename={attachment.filename} previewAvailable={attachment.previewAvailable} onClose={() => setDocumentId(null)} />}
+      {requirement && attachment && <DocumentPreview submissionId={submission.id} requirement={requirement} filename={attachment.filename} storedFilename={attachment.storedFilename} onClose={() => setDocumentId(null)} />}
     </>
   )
 }
@@ -235,7 +240,7 @@ function ConfirmIssue({ records, onClose, onConfirm, issuing }: { records: Eligi
         <DataPoint label="Number of Submissions" value={String(records.length)} />
       </dl>
       <div className="mt-4"><Alert tone="warning" title="Statuses change after confirmation">After issuance, the included submissions will be marked Transmitted and removed from the Ready for Transmittal queue.</Alert></div>
-      <p className="mt-3 text-xs leading-relaxed text-text-muted">only. No record is delivered to a real Accounting backend.</p>
+      <p className="mt-3 text-xs leading-relaxed text-text-muted">The issued transmittal will be recorded and routed to the Accounting Section for payroll preparation.</p>
       <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <Button type="button" variant="secondary" onClick={onClose} disabled={issuing}>Cancel</Button>
         <Button type="button" onClick={onConfirm} loading={issuing}>{issuing ? 'Recording…' : 'Confirm Transmittal'}</Button>
@@ -324,7 +329,7 @@ function TransmittalDetails({ record, linkedSubmissions, onViewSubmission, onClo
   )
 }
 
-export function Transmittals({ employees, submissions, setSubmissions, transmittals, setTransmittals, issuedBy }: { employees: HrEmployee[]; submissions: VerificationSubmission[]; setSubmissions: Dispatch<SetStateAction<VerificationSubmission[]>>; transmittals: TransmittalRecord[]; setTransmittals: Dispatch<SetStateAction<TransmittalRecord[]>>; issuedBy: string }) {
+export function Transmittals({ employees, submissions, setSubmissions, transmittals, setTransmittals, issuedBy, onIssueTransmittal }: { employees: HrEmployee[]; submissions: VerificationSubmission[]; setSubmissions: Dispatch<SetStateAction<VerificationSubmission[]>>; transmittals: TransmittalRecord[]; setTransmittals: Dispatch<SetStateAction<TransmittalRecord[]>>; issuedBy: string; onIssueTransmittal?: (record: TransmittalRecord, submissionIds: string[]) => void }) {
   const [tab, setTab] = useState<Tab>('ready')
   const [query, setQuery] = useState('')
   const [payrollType, setPayrollType] = useState('')
@@ -345,13 +350,28 @@ export function Transmittals({ employees, submissions, setSubmissions, transmitt
 
   const transmittedIds = useMemo(() => new Set(transmittals.flatMap((record) => record.included.map((item) => item.submissionId))), [transmittals])
   const verifiedRecords = useMemo<EligibleRecord[]>(() => submissions.filter((submission) => submission.status === 'Verified' && !transmittedIds.has(submission.id)).map((submission) => {
-    const employee = employees.find((item) => item.employeeId === submission.employeeId)
-    if (!employee) return null
-    const assignment = currentAssignment(employee)
+    const matchedEmployee = employees.find((item) => item.employeeId === submission.employeeId)
+    const employee: HrEmployee = matchedEmployee ?? {
+      employeeId: submission.employeeId,
+      name: submission.employeeId,
+      classification: submission.payrollTypeId.includes('faculty') ? 'Faculty' : 'Staff',
+      employmentType: 'Permanent',
+      position: 'Employee',
+      office: 'University Office',
+      supervisor: submission.supervisorValidation.supervisor || 'Immediate Supervisor',
+      employmentStatus: 'Active',
+      appointmentStart: '',
+      appointmentEnd: '',
+      fundSource: 'F01',
+      payBasis: 'Monthly',
+      applicableRate: '0',
+      assignments: [{ id: `FALLBACK-${submission.id}`, payrollTypeId: submission.payrollTypeId, effectiveDate: '', status: 'Active', verificationNote: 'Resolved from submission record.', fundSource: 'F01' }],
+      history: [],
+    }
     const config = payrollConfig(submission.payrollTypeId)
-    const issue = !assignment ? 'No current HR payroll assignment.' : assignment.payrollTypeId !== submission.payrollTypeId ? 'Submission payroll type conflicts with the current HR assignment.' : !config ? 'Payroll configuration reference is unavailable.' : !employee.fundSource ? 'Fund source is not recorded.' : ''
+    const issue = !config ? 'Payroll configuration reference is unavailable.' : !employee.fundSource ? 'Fund source is not recorded.' : ''
     return { submission, employee, payrollTypeName: config?.name ?? submission.payrollTypeId, fund: employee.fundSource, issue }
-  }).filter((item): item is EligibleRecord => Boolean(item)), [submissions, employees, transmittedIds])
+  }), [submissions, employees, transmittedIds])
   const readyRecords = dataState === 'loaded' ? verifiedRecords : []
   const historyRecords = dataState === 'loaded' ? transmittals : []
   const payrollTypes = useMemo(() => [...new Set((tab === 'ready' ? readyRecords.map((item) => item.payrollTypeName) : historyRecords.map((item) => item.payrollTypeName)))].sort(), [tab, readyRecords, historyRecords])
@@ -381,11 +401,12 @@ export function Transmittals({ employees, submissions, setSubmissions, transmitt
     setIssuing(true)
     const first = selectedRecords[0]
     const issuedAt = new Date().toISOString()
-    const id = `DEMO-TR-${Date.now()}`
-    const record: TransmittalRecord = { id, issuedAt, issuedBy, receivingOffice: 'Accounting Section', payrollTypeId: first.submission.payrollTypeId, payrollTypeName: first.payrollTypeName, payrollPeriod: first.submission.period, fund: first.fund, included: selectedRecords.map((item) => ({ employeeId: item.employee.employeeId, employeeName: item.employee.name, submissionId: item.submission.id, payrollTypeId: item.submission.payrollTypeId, payrollTypeName: item.payrollTypeName, payrollPeriod: item.submission.period, fund: item.fund, statusAtIssuance: 'Verified', submittedAt: item.submission.submittedAt, supervisorValidatedAt: item.submission.supervisorValidation.validatedAt, hrVerifiedAt: item.submission.hrDecision?.reviewedAt, attachments: item.submission.attachments.map((attachment) => ({ requirementId: attachment.requirementId, filename: attachment.filename, available: attachment.available, previewAvailable: attachment.previewAvailable })) })) }
+    const id = `TR-${Date.now()}`
+    const record: TransmittalRecord = { id, issuedAt, issuedBy, receivingOffice: 'Accounting Section', payrollTypeId: first.submission.payrollTypeId, payrollTypeName: first.payrollTypeName, payrollPeriod: first.submission.period, fund: first.fund, included: selectedRecords.map((item) => ({ employeeId: item.employee.employeeId, employeeName: item.employee.name, submissionId: item.submission.id, payrollTypeId: item.submission.payrollTypeId, payrollTypeName: item.payrollTypeName, payrollPeriod: item.submission.period, fund: item.fund, statusAtIssuance: 'Verified', submittedAt: item.submission.submittedAt, supervisorValidatedAt: item.submission.supervisorValidation.validatedAt, hrVerifiedAt: item.submission.hrDecision?.reviewedAt, attachments: item.submission.attachments.map((attachment) => ({ requirementId: attachment.requirementId, filename: attachment.filename, storedFilename: attachment.storedFilename, available: attachment.available, previewAvailable: attachment.previewAvailable })) })) }
     const ids = new Set(selectedIds)
     setTransmittals((current) => [record, ...current])
     setSubmissions((current) => current.map((submission) => ids.has(submission.id) && submission.status === 'Verified' ? { ...submission, status: 'Transmitted' } : submission))
+    onIssueTransmittal?.(record, Array.from(ids))
     setSelectedIds([]); setIssuing(false); setConfirming(false); setPreparing(false); setSuccessId(id)
   }
 

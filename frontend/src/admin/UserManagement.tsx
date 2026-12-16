@@ -4,7 +4,7 @@ import { apiClient } from '../api/client'
 import { Alert, Button, Icon, TextField } from '../MsuPayroll'
 import type { Role } from '../auth/mockData'
 import type { AccountStatus } from './data'
-import { Avatar, Modal, SelectField, Tag } from './ui'
+import { Avatar, Modal, SelectField, Tag, usePopover } from './ui'
 import { payrollConfigurationRefs } from '../portal/hr/hrData'
 
 export type UserPreset = { status?: AccountStatus | 'attention'; role?: Role }
@@ -298,6 +298,7 @@ function UserEditor({
   const [submitError, setSubmitError] = useState('')
   const [saving, setSaving] = useState(false)
   const [confirmRole, setConfirmRole] = useState(false)
+  const payrollDropdown = usePopover()
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const togglePayrollType = (id: string) => {
     setDraft((cur) => {
@@ -471,67 +472,105 @@ function UserEditor({
               <span className="font-semibold">Access context:</span> {roleDescriptions[draft.role]}
             </p>
           )}
-          <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="block text-sm font-medium text-text">
-                Assigned Payroll Types ({draft.payrollTypeIds.length} selected)
-              </span>
-              <div className="flex items-center gap-3 text-xs">
-                <button
-                  type="button"
-                  onClick={() => set('payrollTypeIds', payrollConfigurationRefs.map((pt) => pt.id))}
-                  className="font-medium text-primary hover:underline cursor-pointer"
-                >
-                  Select all
-                </button>
-                <button
-                  type="button"
-                  onClick={() => set('payrollTypeIds', [])}
-                  className="font-medium text-text-muted hover:text-text hover:underline cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-            <div
+          <div ref={payrollDropdown.ref} className="relative">
+            <label className="block text-sm font-medium mb-1.5">Assigned Payroll Types</label>
+            <button
+              type="button"
+              data-trigger
+              onClick={() => payrollDropdown.setOpen(!payrollDropdown.open)}
+              aria-expanded={payrollDropdown.open}
+              aria-haspopup="listbox"
               className={clsx(
-                'max-h-52 overflow-y-auto rounded-control border bg-surface p-2 grid gap-1.5 sm:grid-cols-2',
-                errors.payrollTypeIds ? 'border-danger' : 'border-border-strong',
+                'w-full min-h-10 rounded-control bg-surface border text-sm text-left pl-3 pr-9 py-2 relative flex items-center cursor-pointer transition-colors',
+                errors.payrollTypeIds ? 'border-danger' : 'border-border-strong hover:border-primary',
               )}
-              role="group"
-              aria-label="Assigned Payroll Types"
             >
-              {payrollConfigurationRefs.map((pt) => {
-                const checked = draft.payrollTypeIds.includes(pt.id)
-                return (
-                  <label
-                    key={pt.id}
-                    className={clsx(
-                      'flex items-start gap-2.5 rounded-control border px-2.5 py-2 text-xs cursor-pointer transition-colors',
-                      checked
-                        ? 'border-primary/50 bg-info-soft text-text'
-                        : 'border-border bg-canvas/40 text-text-muted hover:border-primary/30 hover:text-text',
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => togglePayrollType(pt.id)}
-                      className="mt-0.5 size-4 shrink-0 accent-primary cursor-pointer"
-                    />
-                    <span className="min-w-0 leading-snug">
-                      <span className="block font-medium text-text">{pt.name}</span>
-                      <span className="text-[11px] text-text-muted">{pt.classification}</span>
-                    </span>
-                  </label>
-                )
-              })}
-            </div>
+              <span className={clsx('block truncate', draft.payrollTypeIds.length === 0 ? 'text-text-muted' : 'text-text')}>
+                {draft.payrollTypeIds.length === 0
+                  ? 'Select payroll type(s)'
+                  : draft.payrollTypeIds.length === 1
+                    ? (payrollConfigurationRefs.find((pt) => pt.id === draft.payrollTypeIds[0])?.name ?? draft.payrollTypeIds[0])
+                    : `${payrollConfigurationRefs.find((pt) => pt.id === draft.payrollTypeIds[0])?.name ?? draft.payrollTypeIds[0]} + ${draft.payrollTypeIds.length - 1} more (${draft.payrollTypeIds.length} selected)`}
+              </span>
+              <Icon
+                name="chevronDown"
+                size={16}
+                className={clsx(
+                  'absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none transition-transform',
+                  payrollDropdown.open && 'rotate-180',
+                )}
+              />
+            </button>
+
+            {payrollDropdown.open && (
+              <div className="mt-1.5 rounded-control border border-border-strong bg-surface p-2 elevate">
+                <div className="flex items-center justify-between gap-2 px-1 pb-2 mb-1.5 border-b border-border text-xs">
+                  <span className="font-medium text-text-muted">
+                    {draft.payrollTypeIds.length} of {payrollConfigurationRefs.length} selected
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => set('payrollTypeIds', payrollConfigurationRefs.map((pt) => pt.id))}
+                      className="font-medium text-primary hover:underline cursor-pointer"
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => set('payrollTypeIds', [])}
+                      className="font-medium text-text-muted hover:text-text hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => payrollDropdown.setOpen(false)}
+                      className="font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className="max-h-56 overflow-y-auto grid gap-1 pr-0.5"
+                  role="listbox"
+                  aria-multiselectable="true"
+                  aria-label="Assigned Payroll Types"
+                >
+                  {payrollConfigurationRefs.map((pt) => {
+                    const checked = draft.payrollTypeIds.includes(pt.id)
+                    return (
+                      <label
+                        key={pt.id}
+                        className={clsx(
+                          'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-xs cursor-pointer transition-colors',
+                          checked
+                            ? 'bg-info-soft text-text font-medium'
+                            : 'text-text hover:bg-canvas',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePayrollType(pt.id)}
+                          className="size-4 shrink-0 accent-primary cursor-pointer"
+                        />
+                        <span className="min-w-0 flex-1 truncate">{pt.name}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
             {errors.payrollTypeIds ? (
-              <p className="mt-1.5 text-xs text-danger">{errors.payrollTypeIds}</p>
+              <p className="mt-1.5 text-xs text-danger font-medium flex items-center gap-1.5">
+                <Icon name="alert" size={14} /> {errors.payrollTypeIds}
+              </p>
             ) : (
               <p className="mt-1.5 text-xs text-text-muted">
-                Check all payroll types this user/role handles or submits documents for.
+                Click the dropdown to check one or more payroll types for this user/role.
               </p>
             )}
           </div>

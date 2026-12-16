@@ -33,6 +33,7 @@ export type AppointmentHistoryItem = {
 }
 
 export type HrEmployee = {
+  id?: number
   employeeId: string
   name: string
   classification: EmployeeClassification
@@ -99,7 +100,15 @@ export function payrollConfig(id?: string) {
 }
 
 /** The HR record linked to a signed-in account, or undefined when HR has not linked one. */
-export function employeeForUsername(username: string, employees: HrEmployee[]) {
+export function employeeForUsername(
+  username: string,
+  employees: HrEmployee[],
+  linkedEmployeeDbId?: number | null,
+) {
+  if (linkedEmployeeDbId) {
+    const byId = employees.find((employee) => employee.id === linkedEmployeeDbId)
+    if (byId) return byId
+  }
   const link = systemAccountRefs.find((account) => account.username === username)
   if (link) {
     const found = employees.find((employee) => employee.employeeId === link.employeeId)

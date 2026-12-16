@@ -16,8 +16,12 @@ export const roleHome: Record<Role, string> = {
 }
 
 export type MockUser = {
+  /** Database numeric user ID when authenticated via backend. */
+  id?: number
   /** Stable account reference; usernames may change without changing ownership. */
   accountId?: string
+  employeeId?: number | null
+  payrollTypeIds?: string[]
   name: string
   email: string
   username: string

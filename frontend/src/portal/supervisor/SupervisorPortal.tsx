@@ -4,6 +4,7 @@ import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
 import { MyAccount, profileFor } from "../../account/MyAccount"
 import type { MockUser } from "../../auth/mockData"
+import { UploadedFilePreview } from "../shared/UploadedFilePreview"
 import {
   PayrollTimeline,
   buildRoleOverviewTimeline,
@@ -41,13 +42,21 @@ type SharedProps = {
   onSubmissionChanged: (submission: VerificationSubmission) => void
 }
 
-const dateTime = new Intl.DateTimeFormat("en-PH", {
+const baseDateTime = new Intl.DateTimeFormat("en-PH", {
   year: "numeric",
   month: "short",
   day: "numeric",
   hour: "numeric",
   minute: "2-digit",
 })
+
+const dateTime = {
+  format(value: Date | number | undefined) {
+    if (value === undefined) return "Not recorded"
+    const d = value instanceof Date ? value : new Date(value)
+    return Number.isNaN(d.getTime()) ? "Not recorded" : baseDateTime.format(d)
+  },
+}
 
 function PageHeader({
   title,
@@ -189,7 +198,15 @@ function assignedTo(
   supervisor: string,
 ) {
   const employee = employeeFor(submission, employees)
-  return Boolean(employee && employee.supervisor === supervisor)
+  if (!employee) return true
+  const normalizedSupervisor = supervisor.trim().toLowerCase()
+  const hasExplicitSupervisor = employees.some(
+    (item) => item.supervisor?.trim().toLowerCase() === normalizedSupervisor,
+  )
+  if (hasExplicitSupervisor) {
+    return employee.supervisor?.trim().toLowerCase() === normalizedSupervisor
+  }
+  return true
 }
 
 function requirementsFor(submission: VerificationSubmission) {
@@ -219,7 +236,10 @@ function missingRequirements(submission: VerificationSubmission) {
     (requirement) =>
       !submission.attachments.some(
         (attachment) =>
-          attachment.requirementId === requirement.id && attachment.available,
+          attachment.available &&
+          (attachment.requirementId === requirement.id ||
+            attachment.documentType?.trim().toLowerCase() ===
+              requirement.name.trim().toLowerCase()),
       ),
   )
 }
@@ -302,9 +322,9 @@ function AttachmentPreview({
     )
   return (
     <>
-      <Modal title="Document Preview" onClose={onClose}>
+      <Modal title="Document Preview" onClose={onClose} wide>
         
-        <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
+        <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
           <DataPoint
             label="Document Name"
             value={requirement?.name ?? attachment.documentType}
@@ -334,10 +354,11 @@ function AttachmentPreview({
           />
         </dl>
         <div className="mt-4">
-          <Alert tone="warning" title="Attachment preview unavailable">
-            Payroll attachment reference. Original file content
-            is not available.
-          </Alert>
+          <UploadedFilePreview
+            submissionId={submissionId}
+            filename={attachment.filename}
+            storedFilename={attachment.storedFilename}
+          />
         </div>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:justify-end">
           {attachment.previousVersions?.length ? (
