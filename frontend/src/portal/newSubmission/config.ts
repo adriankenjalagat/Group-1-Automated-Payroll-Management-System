@@ -226,6 +226,38 @@ export const payrollTypeConfigs: Record<string, PayrollTypeConfig> = {
       ...CONDITIONAL_STANDARD.filter((d) => d.trigger === 'travel'),
     ],
   },
+  'incentive-faculty': {
+    id: 'incentive-faculty',
+    name: 'Payroll Incentives for Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: [],
+    documents: [DOC_FSR],
+  },
+  'incentive-staff': {
+    id: 'incentive-staff',
+    name: 'Payroll Incentives for Staff Employees',
+    classification: 'Staff',
+    periods: STANDARD_PERIODS,
+    circumstances: [],
+    documents: [DOC_DTR],
+  },
+  'overtime-faculty': {
+    id: 'overtime-faculty',
+    name: 'Payroll for Overtime of Faculty Employees',
+    classification: 'Faculty',
+    periods: STANDARD_PERIODS,
+    circumstances: [],
+    documents: [DOC_FSR],
+  },
+  'overtime-staff': {
+    id: 'overtime-staff',
+    name: 'Payroll for Overtime of Staff Employees',
+    classification: 'Staff',
+    periods: STANDARD_PERIODS,
+    circumstances: [],
+    documents: [DOC_DTR],
+  },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -278,6 +310,69 @@ export function activeRequirements(config: PayrollTypeConfig, circumstances: Cir
   )
 }
 
+function mapTriggerCondition(trigger: string | null): CircumstanceId | undefined {
+  if (!trigger) return undefined
+  const t = trigger.toLowerCase()
+  if (t.includes('travel')) return 'travel'
+  if (t.includes('leave')) return 'leave'
+  if (t.includes('cto') || t.includes('compensatory')) return 'cto'
+  if (t.includes('first')) return 'first-salary'
+  if (t.includes('last') || t.includes('separation')) return 'last-salary'
+  return undefined
+}
+
+/** Merge active admin-configured requirements from PostgreSQL onto a base payroll config. */
+export function mergeConfiguredRequirements(
+  config: PayrollTypeConfig,
+  dbItems: Array<{
+    id: string
+    payrollTypeId: string
+    name: string
+    description: string
+    type: 'Mandatory' | 'Conditional'
+    trigger: string | null
+    office: string
+    active: boolean
+  }>,
+): PayrollTypeConfig {
+  const relevant = dbItems.filter(
+    (item) => item.active && (item.payrollTypeId === config.id || item.payrollTypeId === config.name),
+  )
+  if (relevant.length === 0) return config
+
+  const docs = [...config.documents]
+  const circumstances = [...config.circumstances]
+
+  for (const item of relevant) {
+    const trigger = item.type === 'Conditional' ? mapTriggerCondition(item.trigger) : undefined
+    if (trigger && !circumstances.includes(trigger)) {
+      circumstances.push(trigger)
+    }
+    const existingIdx = docs.findIndex((d) => d.name.toLowerCase() === item.name.toLowerCase())
+    if (existingIdx >= 0) {
+      docs[existingIdx] = {
+        ...docs[existingIdx],
+        description: item.description || docs[existingIdx].description,
+        applicability: item.type === 'Mandatory' ? 'mandatory' : 'conditional',
+        trigger: trigger ?? docs[existingIdx].trigger,
+        confirmation: 'confirmed',
+      }
+    } else {
+      docs.push({
+        id: item.id,
+        name: item.name,
+        description: item.description || `${item.type} requirement configured by System Administrator.`,
+        applicability: item.type === 'Mandatory' ? 'mandatory' : 'conditional',
+        trigger,
+        confirmation: 'confirmed',
+        instructions: item.office ? `Confirmed by ${item.office}.` : undefined,
+      })
+    }
+  }
+
+  return { ...config, circumstances, documents: docs }
+}
+
 /** Applicable requirements that are still awaiting office confirmation (never counted as missing). */
 export function pendingRequirements(config: PayrollTypeConfig, circumstances: CircumstanceId[]) {
   return config.documents.filter(
@@ -299,7 +394,10 @@ export type FileRules = {
   maxSizeBytes?: number
 }
 
-export const fileRules: FileRules = {}
+export const fileRules: FileRules = {
+  acceptedExtensions: ['.pdf', '.jpg', '.jpeg', '.png'],
+  maxSizeBytes: 5 * 1024 * 1024,
+}
 
 export function validateFile(file: File, rules: FileRules = fileRules): string | null {
   if (rules.acceptedExtensions?.length) {

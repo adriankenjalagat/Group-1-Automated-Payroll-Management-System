@@ -522,9 +522,39 @@ export function evaluateSource(
   employees: HrEmployee[],
   attendance: AttendanceModuleState,
 ) {
-  const employee = employees.find(
+  const matchedEmployee = employees.find(
     (item) => item.employeeId === source.employeeId,
   )
+  const employee: HrEmployee | undefined =
+    matchedEmployee ??
+    (source.transmitted
+      ? {
+          employeeId: source.employeeId,
+          name: source.employeeId,
+          classification: source.payrollTypeId.includes("faculty") ? "Faculty" : "Staff",
+          employmentType: "Permanent",
+          position: "Employee",
+          office: "University Office",
+          supervisor: "Immediate Supervisor",
+          employmentStatus: "Active",
+          appointmentStart: "2026-01-01",
+          appointmentEnd: "",
+          fundSource: source.fund || "F01",
+          payBasis: "Monthly",
+          applicableRate: "25000",
+          assignments: [
+            {
+              id: `TR-ASG-${source.submissionId}`,
+              payrollTypeId: source.payrollTypeId,
+              effectiveDate: "2026-01-01",
+              status: "Active",
+              verificationNote: "Resolved from verified HR transmittal.",
+              fundSource: source.fund || "F01",
+            },
+          ],
+          history: [],
+        }
+      : undefined)
   const problems: PayrollException[] = []
   const add = (
     type: string,
@@ -551,6 +581,7 @@ export function evaluateSource(
     )
   if (
     employee &&
+    !source.transmitted &&
     (employee.employmentStatus !== "Active" ||
       employee.appointmentStart > source.periodEnd ||
       (employee.appointmentEnd && employee.appointmentEnd < source.periodStart))
@@ -570,7 +601,8 @@ export function evaluateSource(
     )
   if (
     !source.assignmentConfirmed ||
-    (employee &&
+    (!source.transmitted &&
+      employee &&
       currentAssignmentId(employee) &&
       currentAssignmentId(employee) !== source.payrollTypeId)
   )

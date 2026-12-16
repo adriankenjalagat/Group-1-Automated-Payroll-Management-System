@@ -11,9 +11,14 @@ export interface BackendPayrollRecord {
   netPay: number
   status: 'Draft' | 'Pending' | 'Approved' | 'Disbursed' | 'Locked' | 'Rejected'
   costCenter?: string
+  payrollTypeId?: string
+  payrollTypeName?: string
+  fundSource?: string
   basicPay?: number
   allowances?: number
   peraAllowance?: number
+  breakdown?: any
+  draftMeta?: any
   stage?: string
   locked?: boolean
   computationVersion?: number
@@ -32,6 +37,13 @@ export const payrollApi = {
 
   create: (payroll: Partial<BackendPayrollRecord>): Promise<BackendPayrollRecord> => {
     return apiClient.post<BackendPayrollRecord>('/payroll', payroll)
+  },
+
+  submitForApproval: (
+    id: number | string,
+    data: { grossPay?: number; deductions?: number; netPay?: number; draftMeta?: any },
+  ): Promise<{ message: string; record: BackendPayrollRecord }> => {
+    return apiClient.put<{ message: string; record: BackendPayrollRecord }>(`/payroll/${id}/submit`, data)
   },
 
   updateCorrection: (id: number | string, data: any): Promise<BackendPayrollRecord> => {

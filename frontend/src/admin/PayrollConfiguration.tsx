@@ -1,5 +1,6 @@
 import clsx from 'clsx'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { payrollRequirementsApi } from '../api/payrollRequirements'
 import { Alert, Button, Icon, TextField, type IconName } from '../MsuPayroll'
 import { Modal, SelectField, Tag } from './ui'
 
@@ -132,6 +133,7 @@ const initialTypes: PayrollType[] = referenceTypes.map((type) => ({
 const triggerOptions: Trigger[] = ['Official Travel', 'Leave of Absence', 'Compensatory Time-Off (CTO)']
 
 const emptyRequirement = {
+  payrollTypeId: 'permanent-faculty',
   name: '',
   description: '',
   type: 'Mandatory' as RequirementType,
@@ -201,12 +203,13 @@ function RequirementEditor({
   editor: NonNullable<Editor>
   payrollType: PayrollType
   onClose: () => void
-  onSave: (draft: RequirementDraft) => string | null
+  onSave: (draft: RequirementDraft) => Promise<string | null> | string | null
 }) {
   const existing = editor.requirementId
     ? payrollType.requirements.find((requirement) => requirement.id === editor.requirementId)
     : undefined
   const [draft, setDraft] = useState<RequirementDraft>(() => existing ? {
+    payrollTypeId: payrollType.id,
     name: existing.name,
     description: existing.description,
     type: existing.type,
@@ -215,29 +218,42 @@ function RequirementEditor({
     office: existing.office,
     confirmation: existing.confirmation,
     effectiveDate: existing.effectiveDate,
-  } : emptyRequirement)
+  } : { ...emptyRequirement, payrollTypeId: payrollType.id })
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
   const set = <K extends keyof RequirementDraft>(key: K, value: RequirementDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     const nextErrors: Record<string, string> = {}
+    if (!draft.payrollTypeId) nextErrors.payrollTypeId = 'Select a payroll type.'
     if (!draft.name.trim()) nextErrors.name = 'Enter a document name.'
     if (draft.type === 'Conditional' && !draft.trigger) nextErrors.trigger = 'Select a triggering condition.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
-    const duplicate = onSave(draft)
-    if (duplicate) setErrors({ duplicate })
+    setSaving(true)
+    try {
+      const errMsg = await onSave(draft)
+      if (errMsg) setErrors({ duplicate: errMsg })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <Modal title={editor.mode === 'add' ? 'Add Document Requirement' : 'Edit Document Requirement'} onClose={onClose} wide>
       <form onSubmit={submit} noValidate className="grid gap-4">
-        <div className="-mt-2 rounded-control bg-canvas p-3 text-sm">
-          <p className="text-xs text-text-muted">Payroll Type</p>
-          <p className="mt-1 font-semibold">{payrollType.name}</p>
-        </div>
+        <SelectField
+          label="Payroll Type"
+          value={draft.payrollTypeId}
+          onChange={(event) => set('payrollTypeId', event.target.value)}
+          error={errors.payrollTypeId}
+        >
+          {referenceTypes.map((pt) => (
+            <option key={pt.id} value={pt.id}>{pt.name}</option>
+          ))}
+        </SelectField>
         <TextField
           label="Document Name"
           value={draft.name}
@@ -290,13 +306,10 @@ function RequirementEditor({
           onChange={(event) => set('effectiveDate', event.target.value)}
           hint="Effective-date behavior is still pending confirmation."
         />
-        {errors.duplicate && <Alert tone="danger" title="Duplicate requirement">{errors.duplicate}</Alert>}
-        <Alert tone="info" title="Local demonstration change">
-          Saving updates this browser session only. It does not update official university requirements.
-        </Alert>
+        {errors.duplicate && <Alert tone="danger" title="Unable to save requirement">{errors.duplicate}</Alert>}
         <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit">Save Requirement</Button>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save Requirement'}</Button>
         </div>
       </form>
     </Modal>
@@ -340,12 +353,64 @@ function RequirementDetails({
 
 export function PayrollConfiguration({ record }: { record?: (action: string, target: string, toast: string) => void }) {
   const [types, setTypes] = useState(initialTypes)
-  const [selectedId, setSelectedId] = useState('permanent-faculty')
+  const [selectedId, setSelectedId] = useState(() => {
+    try {
+      const saved = localStorage.getItem('msu_admin_payroll_type_id')
+      if (saved && referenceTypes.some((t) => t.id === saved)) return saved
+    } catch {
+      // Ignore storage read errors
+    }
+    return 'permanent-faculty'
+  })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('msu_admin_payroll_type_id', selectedId)
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [selectedId])
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<Editor>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [deactivateId, setDeactivateId] = useState<string | null>(null)
+  const [deactivating, setDeactivating] = useState(false)
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    payrollRequirementsApi
+      .getAll()
+      .then((rows) => {
+        if (!active || !Array.isArray(rows) || rows.length === 0) return
+        setTypes(
+          referenceTypes.map((type) => ({
+            ...type,
+            requirements: rows
+              .filter((r) => r.payrollTypeId === type.id)
+              .map((r) => ({
+                id: r.id,
+                name: r.name,
+                description: r.description,
+                type: r.type,
+                trigger: (r.trigger as Trigger | null) ?? null,
+                source: r.source,
+                office: r.office,
+                confirmation: r.confirmation,
+                effectiveDate: r.effectiveDate,
+                active: r.active,
+                history: r.history,
+              })),
+          })),
+        )
+      })
+      .catch((err) => {
+        console.warn('Failed to load document requirements from database:', err)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const selected = types.find((type) => type.id === selectedId) ?? types[0]
   const filtered = useMemo(() => {
@@ -363,73 +428,126 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
       type.id === payrollTypeId ? { ...type, requirements: update(type.requirements) } : type,
     ))
 
-  const saveRequirement = (draft: RequirementDraft): string | null => {
+  const saveRequirement = async (draft: RequirementDraft): Promise<string | null> => {
     if (!editor) return null
+    const targetPayrollTypeId = draft.payrollTypeId || editor.payrollTypeId
+    const targetType = types.find((type) => type.id === targetPayrollTypeId) ?? selected
     const normalizedName = draft.name.trim().toLowerCase()
     const normalizedTrigger = draft.type === 'Conditional' ? draft.trigger : ''
-    const duplicate = selected.requirements.some((requirement) =>
+    const duplicate = targetType.requirements.some((requirement) =>
       requirement.id !== editor.requirementId &&
       requirement.name.trim().toLowerCase() === normalizedName &&
       (requirement.trigger ?? '') === normalizedTrigger,
     )
     if (duplicate) return 'This payroll type already has the same document and triggering condition.'
 
-    const event = editor.mode === 'add'
-      ? 'Added locally for payroll processing.'
-      : 'Configuration edited locally for payroll processing.'
-    updateRequirements(editor.payrollTypeId, (requirements) => {
+    try {
+      let savedRecord: Requirement
       if (editor.mode === 'add') {
-        return [...requirements, {
-          id: `demo-${Date.now()}`,
+        const res = await payrollRequirementsApi.create({
+          payrollTypeId: targetPayrollTypeId,
           name: draft.name.trim(),
           description: draft.description.trim(),
           type: draft.type,
-          trigger: draft.type === 'Conditional' ? draft.trigger as Trigger : null,
+          trigger: draft.type === 'Conditional' ? draft.trigger : null,
           source: draft.source.trim(),
           office: draft.office.trim(),
           confirmation: draft.confirmation,
           effectiveDate: draft.effectiveDate,
-          active: true,
-          history: [event],
-        }]
+        })
+        const r = res.requirement
+        savedRecord = {
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          type: r.type,
+          trigger: (r.trigger as Trigger | null) ?? null,
+          source: r.source,
+          office: r.office,
+          confirmation: r.confirmation,
+          effectiveDate: r.effectiveDate,
+          active: r.active,
+          history: r.history,
+        }
+        updateRequirements(targetPayrollTypeId, (requirements) => [...requirements, savedRecord])
+      } else {
+        const res = await payrollRequirementsApi.update(editor.requirementId!, {
+          payrollTypeId: targetPayrollTypeId,
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          type: draft.type,
+          trigger: draft.type === 'Conditional' ? draft.trigger : null,
+          source: draft.source.trim(),
+          office: draft.office.trim(),
+          confirmation: draft.confirmation,
+          effectiveDate: draft.effectiveDate,
+        })
+        const r = res.requirement
+        savedRecord = {
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          type: r.type,
+          trigger: (r.trigger as Trigger | null) ?? null,
+          source: r.source,
+          office: r.office,
+          confirmation: r.confirmation,
+          effectiveDate: r.effectiveDate,
+          active: r.active,
+          history: r.history,
+        }
+        if (targetPayrollTypeId === editor.payrollTypeId) {
+          updateRequirements(targetPayrollTypeId, (requirements) =>
+            requirements.map((requirement) => (requirement.id === editor.requirementId ? savedRecord : requirement)),
+          )
+        } else {
+          updateRequirements(editor.payrollTypeId, (requirements) =>
+            requirements.filter((requirement) => requirement.id !== editor.requirementId),
+          )
+          updateRequirements(targetPayrollTypeId, (requirements) => [...requirements, savedRecord])
+        }
       }
-      return requirements.map((requirement) => requirement.id === editor.requirementId ? {
-        ...requirement,
-        name: draft.name.trim(),
-        description: draft.description.trim(),
-        type: draft.type,
-        trigger: draft.type === 'Conditional' ? draft.trigger as Trigger : null,
-        source: draft.source.trim(),
-        office: draft.office.trim(),
-        confirmation: draft.confirmation,
-        effectiveDate: draft.effectiveDate,
-        history: [...requirement.history, event],
-      } : requirement)
-    })
-    const message = editor.mode === 'add'
-      ? 'Requirement added locally for payroll processing.'
-      : 'Requirement configuration updated locally for payroll processing.'
-    setNotice(message)
-    record?.(
-      editor.mode === 'add' ? 'Added a document requirement to' : 'Updated a document requirement for',
-      selected.name,
-      message,
-    )
-    setEditor(null)
-    return null
+
+      setSelectedId(targetPayrollTypeId)
+      const message = editor.mode === 'add'
+        ? 'Requirement saved to database.'
+        : 'Requirement updated in database.'
+      setNotice(message)
+      record?.(
+        editor.mode === 'add' ? 'Added a document requirement to' : 'Updated a document requirement for',
+        targetType.name,
+        message,
+      )
+      setEditor(null)
+      return null
+    } catch (err: any) {
+      return err?.message || 'Failed to save document requirement to database.'
+    }
   }
 
-  const deactivate = () => {
+  const deactivate = async () => {
     if (!deactivateId) return
     const requirement = selected.requirements.find((item) => item.id === deactivateId)
-    updateRequirements(selected.id, (requirements) => requirements.map((item) =>
-      item.id === deactivateId
-        ? { ...item, active: false, history: [...item.history, 'Deactivated locally for payroll processing; retained for historical reference.'] }
-        : item,
-    ))
-    setNotice('Requirement deactivated locally and retained in the demonstration history.')
-    record?.('Deactivated a document requirement for', selected.name, `Deactivation proposed for ${requirement?.name ?? 'a requirement'}`)
-    setDeactivateId(null)
+    setDeactivating(true)
+    try {
+      const res = await payrollRequirementsApi.deactivate(deactivateId)
+      const r = res.requirement
+      updateRequirements(selected.id, (requirements) =>
+        requirements.map((item) =>
+          item.id === deactivateId
+            ? { ...item, active: r.active, history: r.history }
+            : item,
+        ),
+      )
+      setNotice('Requirement deactivated and saved to database.')
+      record?.('Deactivated a document requirement for', selected.name, `Deactivated ${requirement?.name ?? 'a requirement'}`)
+      setDeactivateId(null)
+    } catch (err: any) {
+      setNotice(`Failed to deactivate requirement: ${err?.message || 'Server error'}`)
+      setDeactivateId(null)
+    } finally {
+      setDeactivating(false)
+    }
   }
 
   const detailRequirement = selected.requirements.find((requirement) => requirement.id === detailId)
@@ -440,13 +558,20 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
         <div>
           <p role="heading" aria-level={2} className="text-xl font-semibold leading-tight">Payroll Types &amp; Document Requirements</p>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-text-muted">
-            Maintain local reference configurations that can later drive the Employee New Submission checklist.
+            Configure required payroll documents stored in the database for each payroll type.
           </p>
         </div>
 
         {notice && (
           <div className="flex items-start justify-between gap-3">
-            <div className="flex-1"><Alert tone="success" title="Local demonstration saved">{notice}</Alert></div>
+            <div className="flex-1">
+              <Alert
+                tone={notice.startsWith('Failed') ? 'danger' : 'success'}
+                title={notice.startsWith('Failed') ? 'Unable to update configuration' : 'Configuration saved'}
+              >
+                {notice}
+              </Alert>
+            </div>
             <Button type="button" variant="link" onClick={() => setNotice('')}>Dismiss</Button>
           </div>
         )}
@@ -478,7 +603,9 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
                 disabled={!filtered.length}
               >
                 {filtered.map((type) => (
-                  <option key={type.id} value={type.id}>{type.name}</option>
+                  <option key={type.id} value={type.id}>
+                    {type.name} ({type.requirements.length})
+                  </option>
                 ))}
               </SelectField>
             </div>
@@ -486,6 +613,11 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
               <span>{filtered.length} of {types.length} payroll types shown</span>
               {query && <Button type="button" variant="link" onClick={() => setQuery('')}>Clear search</Button>}
             </div>
+            {types.some((t) => t.requirements.length > 0) && (
+              <div className="mt-4 pt-4 border-t border-border md:max-w-md">
+      
+              </div>
+            )}
           </div>
 
           <div className="p-5 sm:p-6">
@@ -613,8 +745,10 @@ export function PayrollConfiguration({ record }: { record?: (action: string, tar
           </Alert>
           <p className="mt-4 text-xs leading-relaxed text-text-muted"></p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" onClick={() => setDeactivateId(null)}>Cancel</Button>
-            <Button type="button" onClick={deactivate}>Confirm Deactivation</Button>
+            <Button type="button" variant="secondary" onClick={() => setDeactivateId(null)} disabled={deactivating}>Cancel</Button>
+            <Button type="button" onClick={() => void deactivate()} disabled={deactivating}>
+              {deactivating ? 'Deactivating…' : 'Confirm Deactivation'}
+            </Button>
           </div>
         </Modal>
       )}

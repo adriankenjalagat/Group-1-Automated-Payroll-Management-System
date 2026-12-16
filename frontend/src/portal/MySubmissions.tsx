@@ -2,7 +2,9 @@ import clsx from "clsx"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Button, Icon, TextField, type IconName } from "../MsuPayroll"
 import { Modal, SelectField, Tag } from "../admin/ui"
-import { NewSubmissionForm } from "./newSubmission/NewSubmissionForm"
+import { submissionsApi, type SubmissionAttachmentPayload } from "../api/submissions"
+import type { DocumentRequirementItem } from "../api/payrollRequirements"
+import { NewSubmissionForm, type UploadedRequirementFile } from "./newSubmission/NewSubmissionForm"
 import { DEMO_TODAY } from "./newSubmission/config"
 import { toEmployeeRecord } from "./newSubmission/employeeAdapter"
 import type { HrEmployee } from "./hr/hrData"
@@ -26,6 +28,16 @@ export type DocumentVersion = {
   files: string[]
 }
 
+export type SubmissionAttachment = {
+  requirementId: string
+  filename: string
+  originalName?: string
+  documentType: string
+  available?: boolean
+  previewAvailable?: boolean
+  uploadedAt?: string
+}
+
 export type Submission = {
   id: string
   /** Owner. Employees only ever see their own submissions. */
@@ -44,6 +56,8 @@ export type Submission = {
   }
   /** Every document version ever submitted. Earlier versions are never removed. */
   versions?: DocumentVersion[]
+  /** Uploaded attachment metadata persisted in PostgreSQL. */
+  attachments?: SubmissionAttachment[]
   /** Dates the employee resubmitted after a return. */
   resubmittedOn?: string[]
   /** True for records created through the New Submission form. */
@@ -160,6 +174,7 @@ export function MySubmissions({
   onAddSubmission,
   onResubmit,
   employee,
+  dbRequirements,
   onViewStatus,
   initialDetailId,
   initialResubmitId,
@@ -171,8 +186,13 @@ export function MySubmissions({
 }: {
   submissions: Submission[]
   employee: HrEmployee | null
+  dbRequirements?: DocumentRequirementItem[]
   onAddSubmission: (submission: Submission) => void
-  onResubmit: (id: string, files: string[]) => void
+  onResubmit: (
+    id: string,
+    files: string[],
+    uploadedAttachments?: SubmissionAttachmentPayload[],
+  ) => Promise<void> | void
   onViewStatus?: (id: string) => void
   initialDetailId?: string | null
   initialResubmitId?: string | null
@@ -265,43 +285,65 @@ export function MySubmissions({
     setPeriod("")
   }
 
-  // Simulated, local-only creation of a record with the SRS status "Submitted".
-  const createPrototypeSubmission = ({
+  // Uploads all selected requirement files and persists the submission in PostgreSQL.
+  const submitSubmission = async ({
     payrollType,
     period: submissionPeriod,
     files,
+    attachments,
+    remark,
   }: {
     payrollType: string
     period: string
     files: string[]
-  }) => {
+    attachments: UploadedRequirementFile[]
+    remark?: string
+  }): Promise<{ id: string }> => {
+    const uploadedAttachments: SubmissionAttachmentPayload[] = []
+    for (const item of attachments) {
+      const formData = new FormData()
+      formData.append("file", item.file)
+      formData.append("uploadOnly", "true")
+      if (employee?.employeeId) formData.append("employeeId", employee.employeeId)
+      formData.append("documentType", item.documentType)
+      formData.append("payrollType", payrollType)
+      formData.append("period", submissionPeriod)
+
+      const res = await submissionsApi.uploadFile(formData)
+      uploadedAttachments.push({
+        requirementId: item.requirementId,
+        filename: res.filename,
+        originalName: res.originalName || item.file.name,
+        documentType: item.documentType,
+        available: true,
+        previewAvailable: true,
+        uploadedAt: new Date().toISOString(),
+      })
+    }
+
     if (resubmitId) {
-      onResubmit(resubmitId, files)
+      await onResubmit(resubmitId, files, uploadedAttachments)
       return { id: resubmitId }
     }
+
     // One ordinary submission per employee, payroll type and period.
     const duplicate = mine.find(
       (item) =>
         item.payrollType === payrollType && item.period === submissionPeriod,
     )
     if (duplicate) return { id: duplicate.id }
-    const number =
-      submissions.reduce(
-        (max, s) => Math.max(max, Number(s.id.split("-").pop()) || 0),
-        0,
-      ) + 1
-    const record: Submission = {
-      id: `DEMO-SUB-${String(number).padStart(4, "0")}`,
-      employeeId: employee!.employeeId,
+
+    const created = await submissionsApi.create({
+      employeeId: employee?.employeeId ?? "",
       payrollType,
       period: submissionPeriod,
-      submittedOn: DEMO_TODAY,
       status: "Submitted",
-      prototype: true,
+      remark,
+      attachments: uploadedAttachments,
       versions: [{ version: 1, submittedOn: DEMO_TODAY, files }],
-    }
-    onAddSubmission(record)
-    return record
+    })
+    onAddSubmission(created)
+    return { id: created.id }
   }
 
   const leaveForm = () => {
@@ -317,6 +359,7 @@ export function MySubmissions({
       <NewSubmissionForm
         employee={employee ? toEmployeeRecord(employee) : null}
         existing={mine}
+        dbRequirements={dbRequirements}
         resubmit={
           resubmitting && {
             id: resubmitting.id,
@@ -326,7 +369,7 @@ export function MySubmissions({
           }
         }
         onBack={leaveForm}
-        onSubmit={createPrototypeSubmission}
+        onSubmit={submitSubmission}
       />
     )
   }
@@ -796,9 +839,8 @@ export function MySubmissions({
             )}
           </dl>
           <p className="mt-5 text-xs leading-relaxed text-text-muted">
-            Read-only preview using data. Earlier document versions
-            and return remarks are kept when a submission is corrected and
-            resubmitted.
+            Earlier document versions and return remarks are preserved when a
+            submission is corrected and resubmitted.
           </p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <Button

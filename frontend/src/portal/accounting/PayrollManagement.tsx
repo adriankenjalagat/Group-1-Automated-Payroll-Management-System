@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from "react"
 import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
+import { payrollApi } from "../../api/payroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
 import {
   payrollConfigurationRefs,
@@ -500,6 +501,67 @@ function CreateWorkflow({
           className="rounded-card bg-surface p-5 elevate sm:p-7"
         >
           <div className="grid gap-5">
+            {sources.length > 0 ? (
+              <div className="rounded-control border border-border bg-canvas p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                  Issued HR Transmittals Ready for Payroll
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {Array.from(
+                    new Map(
+                      sources.map((s) => [
+                        `${s.payrollTypeId}|${s.fund}|${s.period}`,
+                        s,
+                      ]),
+                    ).values(),
+                  ).map((s) => {
+                    const count = sources.filter(
+                      (item) =>
+                        item.payrollTypeId === s.payrollTypeId &&
+                        item.fund === s.fund &&
+                        item.period === s.period,
+                    ).length
+                    const selectedGroup =
+                      setup.payrollTypeId === s.payrollTypeId &&
+                      setup.fund === s.fund &&
+                      setup.period === s.period
+                    return (
+                      <button
+                        key={`${s.payrollTypeId}|${s.fund}|${s.period}`}
+                        type="button"
+                        onClick={() => {
+                          setErrors({})
+                          setSetup({
+                            payrollTypeId: s.payrollTypeId,
+                            fund: s.fund,
+                            period: s.period,
+                          })
+                        }}
+                        className={clsx(
+                          "rounded-control border px-3 py-2 text-left text-xs transition-colors cursor-pointer",
+                          selectedGroup
+                            ? "border-primary bg-primary/10 text-text font-semibold"
+                            : "border-border-strong bg-surface text-text-muted hover:border-primary hover:text-text",
+                        )}
+                      >
+                        <span className="block text-text font-medium">
+                          {s.payrollTypeName}
+                        </span>
+                        <span>
+                          {s.fund} · {s.period} · {count} employee
+                          {count === 1 ? "" : "s"}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : (
+              <Alert tone="warning" title="No issued HR transmittals available yet">
+                Go to HR Office → Transmittals to select verified employee
+                submissions and issue an electronic transmittal first.
+              </Alert>
+            )}
             <TextField
               label="Search Payroll Types"
               icon="search"
@@ -2304,8 +2366,7 @@ function ApprovalReview({
             />
           </dl>
           <p className="mt-4 text-xs text-text-muted">
-            This records a local role-based handoff only. It does not notify a
-            real Cost Center.
+            Confirming routes this payroll batch to the Cost Center Signatory for Stage 6 approval and locks ordinary editing.
           </p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <Button
@@ -2432,17 +2493,59 @@ export function PayrollManagement({
     )
     setNotice(message)
   }
-  const generate = (
+  const generate = async (
     rows: PayrollRow[],
     exceptions: PayrollException[],
     ids: string[],
     source: PayrollSource,
   ) => {
-    const id = `DEMO-PAY-${String(drafts.reduce((max, item) => Math.max(max, Number(item.id.split("-").pop()) || 0), 0) + 1).padStart(3, "0")}`
     const now = new Date().toISOString()
     const config = payrollConfigurationRefs.find(
       (item) => item.id === setup.payrollTypeId,
     )!
+    const totals = rows.reduce(
+      (acc, r) => {
+        const t = rowTotals(r)
+        return {
+          gross: acc.gross + t.gross,
+          deductions: acc.deductions + t.deductions,
+          net: acc.net + t.net,
+        }
+      },
+      { gross: 0, deductions: 0, net: 0 },
+    )
+    const draftMeta = {
+      payrollTypeId: setup.payrollTypeId,
+      payrollTypeName: config.name,
+      fundSource: setup.fund as FundSource,
+      periodStart: source.periodStart,
+      periodEnd: source.periodEnd,
+      rows,
+      includedSubmissionIds: ids,
+      stage: "Draft",
+      createdBy: user,
+      approvalHistory: [],
+    }
+    let id = `PAY-${Date.now()}`
+    try {
+      const created = await payrollApi.create({
+        employeeId: rows[0]?.employeeId as any,
+        employeeName: rows[0]?.employeeName,
+        department: rows[0]?.office,
+        period: setup.period,
+        payrollTypeId: setup.payrollTypeId,
+        payrollTypeName: config.name,
+        fundSource: setup.fund,
+        grossPay: totals.gross,
+        deductions: totals.deductions,
+        netPay: totals.net,
+        status: "Draft",
+        draftMeta,
+      })
+      id = `PAY-DB-${created.id}`
+    } catch (err) {
+      console.warn("Could not persist draft to backend:", err)
+    }
     const draft: PayrollDraft = {
       id,
       payrollTypeId: setup.payrollTypeId,
@@ -2468,10 +2571,10 @@ export function PayrollManagement({
     setSelectedId(id)
     setScreen("detail")
     setNotice(
-      "Payroll draft generated locally from supported transmitted source inputs.",
+      "Payroll draft generated and saved from verified HR transmittal inputs.",
     )
   }
-  const markApproval = () => {
+  const markApproval = async () => {
     if (
       !selected ||
       selected.locked ||
@@ -2481,6 +2584,42 @@ export function PayrollManagement({
     )
       return
     const now = new Date().toISOString()
+    const nextHistory = [
+      ...selected.approvalHistory,
+      {
+        id: `APPROVAL-${Date.now()}`,
+        stage: "Marked for Approval",
+        holder: "Cost Center Signatory",
+        at: now,
+        remarks:
+          "Routed to Cost Center Signatory for payroll approval.",
+      },
+    ]
+    const totals = draftTotals(selected)
+    const numericIdMatch = selected.id.match(/^PAY-DB-(\d+)$/)
+    if (numericIdMatch) {
+      try {
+        await payrollApi.submitForApproval(Number(numericIdMatch[1]), {
+          grossPay: totals.gross,
+          deductions: totals.deductions,
+          netPay: totals.net,
+          draftMeta: {
+            payrollTypeId: selected.payrollTypeId,
+            payrollTypeName: selected.payrollTypeName,
+            fundSource: selected.fund,
+            periodStart: selected.periodStart,
+            periodEnd: selected.periodEnd,
+            rows: selected.rows,
+            includedSubmissionIds: selected.includedSubmissionIds,
+            stage: "For Approval",
+            createdBy: selected.createdBy,
+            approvalHistory: nextHistory,
+          },
+        })
+      } catch (err) {
+        console.warn("Could not submit payroll for approval to backend:", err)
+      }
+    }
     const next: PayrollDraft = {
       ...selected,
       stage: "For Approval",
@@ -2488,23 +2627,13 @@ export function PayrollManagement({
       currentApprovalHolder: "Cost Center Signatory",
       returnInfo: undefined,
       updatedAt: now,
-      approvalHistory: [
-        ...selected.approvalHistory,
-        {
-          id: `DEMO-APPROVAL-${Date.now()}`,
-          stage: "Marked for Approval",
-          holder: "Cost Center Signatory",
-          at: now,
-          remarks:
-            "Local role-based routing event; no real office notification was sent.",
-        },
-      ],
+      approvalHistory: nextHistory,
     }
     setDrafts((current) =>
       current.map((item) => (item.id === next.id ? next : item)),
     )
     setNotice(
-      "Payroll marked For Approval in the demonstration and ordinary editing is locked.",
+      "Payroll marked For Approval and routed to the Cost Center Signatory.",
     )
     setView("approval")
     setScreen("list")

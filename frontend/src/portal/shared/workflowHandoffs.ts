@@ -18,14 +18,23 @@ export function submissionToVerification(
   sub: Submission,
   employee: HrEmployee | null,
 ): VerificationSubmission {
-  const submittedAt = sub.submittedOn.includes("T")
-    ? sub.submittedOn
-    : `${sub.submittedOn}T08:30:00+08:00`
+  const rawDate = sub.submittedOn || new Date().toISOString().split("T")[0]
+  const submittedAt = rawDate.includes("T")
+    ? rawDate
+    : `${rawDate}T08:30:00+08:00`
+
+  const matchedConfig = Object.values(payrollTypeConfigs).find(
+    (c) =>
+      c.id === sub.payrollType ||
+      c.name.toLowerCase() === (sub.payrollType ?? "").toLowerCase(),
+  )
   const payrollTypeId =
-    employee?.classification === "Faculty" ||
+    matchedConfig?.id ??
+    employee?.assignments.find((a) => a.status === "Active")?.payrollTypeId ??
+    (employee?.classification === "Faculty" ||
     /faculty/i.test(sub.payrollType ?? "")
       ? "permanent-faculty"
-      : "permanent-staff"
+      : "permanent-staff")
   const config = payrollTypeConfigs[payrollTypeId]
   const mandatoryDocs = (config?.documents ?? []).filter(
     (doc) => doc.applicability === "mandatory",
@@ -36,30 +45,45 @@ export function submissionToVerification(
       : []
 
   const attachments =
-    latestFiles.length > 0
-      ? latestFiles.map((filename, idx) => {
-          const req = mandatoryDocs[idx] ?? config?.documents[idx]
-          return {
-            requirementId: req?.id ?? `REQ-${idx + 1}`,
-            filename,
-            documentType: req?.name ?? "Supporting Document",
+    sub.attachments && sub.attachments.length > 0
+      ? sub.attachments.map((att, idx) => ({
+          requirementId: att.requirementId || `REQ-${idx + 1}`,
+          filename: att.originalName || att.filename,
+          storedFilename: (att as any).storedFilename || att.filename,
+          documentType: att.documentType || "Supporting Document",
+          available: att.available !== false,
+          previewAvailable: att.previewAvailable !== false,
+          uploadedAt: att.uploadedAt || submittedAt,
+          uploadedBy: employee?.name ?? "Employee",
+          version: sub.versions?.length || 1,
+        }))
+      : latestFiles.length > 0
+        ? latestFiles.map((filename, idx) => {
+            const req = mandatoryDocs[idx] ?? config?.documents[idx]
+            return {
+              requirementId: req?.id ?? `REQ-${idx + 1}`,
+              filename,
+              documentType: req?.name ?? "Supporting Document",
+              available: true,
+              previewAvailable: true,
+              uploadedAt: submittedAt,
+              uploadedBy: employee?.name ?? "Employee",
+              version: sub.versions?.length || 1,
+            }
+          })
+        : mandatoryDocs.map((req) => ({
+            requirementId: req.id,
+            filename: `${req.id}-${(sub.period || "period").replace(/\s+/g, "-").toLowerCase()}.pdf`,
+            documentType: req.name,
             available: true,
             previewAvailable: true,
             uploadedAt: submittedAt,
             uploadedBy: employee?.name ?? "Employee",
             version: 1,
-          }
-        })
-      : mandatoryDocs.map((req) => ({
-          requirementId: req.id,
-          filename: `${req.id}-${sub.period.replace(/\s+/g, "-").toLowerCase()}.pdf`,
-          documentType: req.name,
-          available: true,
-          previewAvailable: true,
-          uploadedAt: submittedAt,
-          uploadedBy: employee?.name ?? "Employee",
-          version: 1,
-        }))
+          }))
+
+  const apiSupervisorValidation = (sub as any).supervisorValidation
+  const apiHrVerification = (sub as any).hrVerification
 
   return {
     id: sub.id,
@@ -67,13 +91,23 @@ export function submissionToVerification(
     payrollTypeId,
     period: sub.period,
     submittedAt,
-    status: "Submitted",
+    status: sub.status || "Submitted",
     circumstances: [],
     attachments,
-    supervisorValidation: {
+    supervisorValidation: apiSupervisorValidation ?? {
       supervisor: employee?.supervisor?.trim() || "Alex Rivera",
       status: "Validated",
     },
+    ...(apiHrVerification
+      ? {
+          hrDecision: {
+            outcome: sub.status === "Returned" ? ("Returned" as const) : ("Verified" as const),
+            reviewedBy: apiHrVerification.verifiedBy || "HR Office",
+            reviewedAt: apiHrVerification.verifiedAt || submittedAt,
+            remarks: apiHrVerification.remarks,
+          },
+        }
+      : {}),
     attendanceConcern: {
       exists: false,
       logbookEntry: false,

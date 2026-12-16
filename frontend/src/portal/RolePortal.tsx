@@ -9,10 +9,14 @@ import {
   disbursementApi,
   approvalsApi,
 } from "../api"
+import type { SubmissionAttachmentPayload } from "../api/submissions"
+import {
+  payrollRequirementsApi,
+  type DocumentRequirementItem,
+} from "../api/payrollRequirements"
 import logo from "../assets/logo.png"
 import { Button, Icon } from "../MsuPayroll"
-import { type MockUser, type Role } from "../auth/mockData"
-import { DevUserSwitcher } from "./shared/DevUserSwitcher"
+import { type MockUser } from "../auth/mockData"
 import { Avatar, SelectField, usePopover } from "../admin/ui"
 import { MyAccount, profileFor } from "../account/MyAccount"
 import { PlannedModule } from "./PlannedModule"
@@ -185,16 +189,43 @@ import {
 } from "./hr/Transmittals"
 import { portalName, roleNav, type PortalRole } from "./roles"
 
+function readNoticeStorageKey(username: string) {
+  return `msu_read_notices_${username || "default"}`
+}
+
+function getReadNoticeIds(username: string): Set<string> {
+  if (typeof window === "undefined") return new Set()
+  try {
+    const raw = localStorage.getItem(readNoticeStorageKey(username))
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+function persistReadNoticeIds(username: string, ids: string[]) {
+  if (typeof window === "undefined" || ids.length === 0) return
+  try {
+    const existing = getReadNoticeIds(username)
+    for (const id of ids) existing.add(id)
+    localStorage.setItem(
+      readNoticeStorageKey(username),
+      JSON.stringify(Array.from(existing)),
+    )
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function RolePortal({
   user,
   initialRole,
   onSignOut,
-  onSwitchUser,
 }: {
   user: MockUser
   initialRole: PortalRole
   onSignOut: () => void
-  onSwitchUser?: (user: MockUser, role: Role) => void
 }) {
   const [dark, setDark] = useTheme()
   const [role, setRole] = useState<PortalRole>(initialRole)
@@ -351,27 +382,224 @@ export function RolePortal({
   const [cashierSelectedPayrollId, setCashierSelectedPayrollId] =
     useState<string | null>(null)
   const [publishedPayslips, setPublishedPayslips] = useState<PayslipRecord[]>([])
+  const [payrollRequirements, setPayrollRequirements] = useState<
+    DocumentRequirementItem[]
+  >([])
   const knownCashierHandoffs = useRef(new Set<string>())
   const first = useRef(true)
 
   useEffect(() => {
-    employeesApi
+    payrollRequirementsApi
       .getAll()
       .then((data) => {
-        if (data && data.length) setHrEmployees(data)
+        if (data) setPayrollRequirements(data)
       })
-      .catch((err) => console.warn("Could not load employees from API:", err))
+      .catch((err) =>
+        console.warn("Could not load payroll requirements from API:", err),
+      )
 
-    submissionsApi
-      .getAll()
-      .then((data) => {
-        if (data) {
-          setEmployeeSubmissions(data)
-          setVerificationSubmissions(data as any)
-          setSupervisorSubmissions(data as any)
+    Promise.allSettled([employeesApi.getAll(), submissionsApi.getAll()]).then(
+      ([empResult, subResult]) => {
+        const loadedEmployees =
+          empResult.status === "fulfilled" && empResult.value?.length
+            ? empResult.value
+            : []
+        if (loadedEmployees.length) {
+          setHrEmployees(loadedEmployees)
+        } else if (empResult.status === "rejected") {
+          console.warn("Could not load employees from API:", empResult.reason)
         }
-      })
-      .catch((err) => console.warn("Could not load submissions from API:", err))
+
+        if (subResult.status === "fulfilled" && subResult.value) {
+          setEmployeeSubmissions(subResult.value)
+          const verificationRows = subResult.value.map((sub) =>
+            submissionToVerification(
+              sub,
+              loadedEmployees.find((e) => e.employeeId === sub.employeeId) ??
+                null,
+            ),
+          )
+          setVerificationSubmissions(verificationRows)
+          setSupervisorSubmissions(verificationRows)
+
+          // Rehydrate issued TransmittalRecords from PostgreSQL-persisted 'Transmitted' submissions
+          const transmittedRows = verificationRows.filter((ver) => ver.status === "Transmitted")
+          if (transmittedRows.length > 0) {
+            const groupedTransmittals = new Map<string, TransmittalRecord>()
+            for (const ver of transmittedRows) {
+              const rawSub = subResult.value.find((s) => s.id === ver.id) as any
+              const emp = loadedEmployees.find((e) => e.employeeId === ver.employeeId)
+              const tMeta = rawSub?.transmittal
+              const trId = tMeta?.id || `TR-${ver.id}`
+              const empName = emp?.name || rawSub?.employeeName || ver.employeeId
+              const fund = tMeta?.fund || emp?.fundSource || "F01"
+              const pName =
+                tMeta?.payrollTypeName ||
+                rawSub?.payrollType ||
+                ver.payrollTypeId
+              const snapshot = {
+                employeeId: ver.employeeId,
+                employeeName: empName,
+                submissionId: ver.id,
+                payrollTypeId: tMeta?.payrollTypeId || ver.payrollTypeId,
+                payrollTypeName: pName,
+                payrollPeriod: tMeta?.payrollPeriod || ver.period,
+                fund,
+                statusAtIssuance: "Verified" as const,
+                submittedAt: ver.submittedAt,
+                supervisorValidatedAt: ver.supervisorValidation.validatedAt,
+                hrVerifiedAt: ver.hrDecision?.reviewedAt,
+                attachments: ver.attachments.map((a) => ({
+                  requirementId: a.requirementId,
+                  filename: a.filename,
+                  storedFilename: a.storedFilename,
+                  available: a.available,
+                  previewAvailable: a.previewAvailable,
+                })),
+              }
+              const existingTr = groupedTransmittals.get(trId)
+              if (existingTr) {
+                existingTr.included.push(snapshot)
+              } else {
+                groupedTransmittals.set(trId, {
+                  id: trId,
+                  issuedAt: tMeta?.issuedAt || ver.hrDecision?.reviewedAt || ver.submittedAt,
+                  issuedBy: tMeta?.issuedBy || ver.hrDecision?.reviewedBy || "HR Office",
+                  receivingOffice: "Accounting Section",
+                  payrollTypeId: tMeta?.payrollTypeId || ver.payrollTypeId,
+                  payrollTypeName: pName,
+                  payrollPeriod: tMeta?.payrollPeriod || ver.period,
+                  fund,
+                  included: [snapshot],
+                })
+              }
+            }
+            setTransmittalRecords(Array.from(groupedTransmittals.values()))
+          }
+
+          const readSet = getReadNoticeIds(user.username)
+          const pendingSupNotices: SupervisorNotification[] = verificationRows
+            .filter((ver) =>
+              ["Submitted", "Incomplete", "Late"].includes(ver.status),
+            )
+            .map((ver) => {
+              const rawSub = subResult.value.find((s) => s.id === ver.id)
+              const emp = loadedEmployees.find(
+                (e) => e.employeeId === ver.employeeId,
+              )
+              const empName =
+                emp?.name ||
+                (rawSub as any)?.employeeName ||
+                ver.employeeId
+              const id = `${ver.id}-SUP-NEW`
+              return {
+                id,
+                recipientAccountId: "SUP-QUEUE",
+                recipientUsername: user.username,
+                submissionId: ver.id,
+                employeeId: ver.employeeId,
+                title:
+                  ver.status === "Returned"
+                    ? "Resubmitted Payroll Documents"
+                    : "New Employee Submission",
+                description: `${empName} submitted ${rawSub?.payrollType || ver.payrollTypeId} (${ver.period}) for Supervisor validation.`,
+                createdAt: ver.submittedAt,
+                read: readSet.has(id),
+                eventReference: `${ver.id}-${ver.status}`,
+              }
+            })
+
+          const pendingHrNotices: PortalNoticeItem[] = verificationRows
+            .filter((ver) => ver.status === "Validated")
+            .map((ver) => {
+              const emp = loadedEmployees.find(
+                (e) => e.employeeId === ver.employeeId,
+              )
+              const empName = emp?.name || ver.employeeId
+              const id = `${ver.id}-HR-VALIDATED`
+              return {
+                id,
+                title: "Supervisor Validated Submission",
+                description: `${empName}'s submission ${ver.id} (${ver.period}) was validated by Immediate Supervisor and is ready for HR verification.`,
+                createdAt:
+                  ver.supervisorValidation?.validatedAt || ver.submittedAt,
+                read: readSet.has(id),
+              }
+            })
+
+          const empNotices = subResult.value
+            .filter(
+              (sub) =>
+                !user.employeeId ||
+                sub.employeeId ===
+                  loadedEmployees.find((e) => e.id === user.employeeId)
+                    ?.employeeId ||
+                sub.employeeId === user.accountId ||
+                (sub as any).submittedByUserId === user.id,
+            )
+            .map((sub) => {
+              const id = `${sub.id}-EMP-${sub.status}`
+              const tone =
+                sub.status === "Returned" || sub.status === "Incomplete"
+                  ? ("warning" as const)
+                  : sub.status === "Verified" ||
+                      sub.status === "Validated" ||
+                      sub.status === "Transmitted"
+                    ? ("success" as const)
+                    : ("info" as const)
+              return {
+                id,
+                title: `Submission ${sub.id}: ${sub.status}`,
+                message:
+                  sub.status === "Returned"
+                    ? `${sub.payrollType} (${sub.period}) was returned for correction.${sub.remark ? ` Remarks: ${sub.remark}` : ""}`
+                    : `${sub.payrollType} (${sub.period}) is currently marked ${sub.status}.`,
+                date: sub.submittedOn,
+                time: "Recorded",
+                read: readSet.has(id),
+                icon:
+                  sub.status === "Returned"
+                    ? ("alert" as const)
+                    : ("clipboard" as const),
+                tone,
+                destination: "status" as const,
+                submissionId: sub.id,
+                actionLabel: "View Details" as const,
+              }
+            })
+
+          if (pendingSupNotices.length > 0) {
+            setSupervisorNotifications((prev) => {
+              const existingIds = new Set(prev.map((n) => n.id))
+              return [
+                ...pendingSupNotices.filter((n) => !existingIds.has(n.id)),
+                ...prev,
+              ]
+            })
+          }
+          if (pendingHrNotices.length > 0) {
+            setHrNotifications((prev) => {
+              const existingIds = new Set(prev.map((n) => n.id))
+              return [
+                ...pendingHrNotices.filter((n) => !existingIds.has(n.id)),
+                ...prev,
+              ]
+            })
+          }
+          if (empNotices.length > 0) {
+            setEmployeeNotifications((prev) => {
+              const existingIds = new Set(prev.map((n) => n.id))
+              return [
+                ...empNotices.filter((n) => !existingIds.has(n.id)),
+                ...prev,
+              ]
+            })
+          }
+        } else if (subResult.status === "rejected") {
+          console.warn("Could not load submissions from API:", subResult.reason)
+        }
+      },
+    )
 
     payslipsApi
       .getAll()
@@ -387,116 +615,240 @@ export function RolePortal({
       })
       .catch((err) => console.warn("Could not load attendance from API:", err))
 
-    payrollApi
-      .getAll()
-      .then((data) => {
-        if (data && data.length) {
-          const liveDrafts: PayrollDraft[] = data.map((p) => {
-            const basic = Number(p.basicPay) || 0
-            const gross = Number(p.grossPay) || basic
-            const deductions = Number(p.deductions) || 0
-            const row: PayrollRow = {
-              employeeId: `EMP-${p.employeeId}`,
-              employeeName: p.employeeName || `Employee ${p.employeeId}`,
-              classification: "Staff",
-              employmentType: "Permanent",
-              office: p.department || "General",
-              payrollTypeId: "general-payroll",
-              payrollTypeName: `${p.department || "General"} Payroll`,
-              fund: "F01",
-              payBasis: "Monthly",
-              sourceSubmissionId: `SUB-${p.id}`,
-              sourceTransmittalId: `TR-${p.id}`,
-              applicableRate: basic,
-              verifiedDaysWorked: 22,
-              attendanceSummary: "Verified attendance from PostgreSQL records",
-              approvedAbsenceSummary: "None",
-              basicPay: basic,
-              adjustments: [],
-              deductions:
-                deductions > 0
-                  ? [
-                      {
-                        id: `DED-${p.id}`,
-                        name: "Standard Deductions",
-                        basis: "Mandatory Contributions & Tax",
-                        amount: deductions,
-                        explanation:
-                          "Calculated mandatory statutory deductions and withholding tax.",
-                      },
-                    ]
-                  : [],
-              calculationStatus: "Computed",
-              computationExplanation: `Basic: ₱${basic.toLocaleString()} - Deductions: ₱${deductions.toLocaleString()} = Net: ₱${(gross - deductions).toLocaleString()}`,
-            }
-            return {
-              id: `PAY-DB-${p.id}`,
-              payrollTypeId: "general-payroll",
-              payrollTypeName: `${p.department || "General"} Payroll`,
-              fund: "F01" as const,
-              period: p.period || "November 2026",
-              periodStart: "2026-11-01",
-              periodEnd: "2026-11-30",
-              rows: [row],
-              includedSubmissionIds: [`SUB-${p.id}`],
-              exceptions: [],
-              stage: (p.status === "Approved"
-                ? "Completed"
-                : p.status === "Rejected"
-                  ? "Returned"
-                  : "For Approval") as any,
-              approvalRouteConfigured: true,
-              createdBy: "PostgreSQL Database",
-              createdAt: p.createdAt || "2026-11-01T08:00:00+08:00",
-              updatedAt: p.updatedAt || "2026-11-01T08:00:00+08:00",
-              locked: Boolean(p.locked),
-              computationVersion: Number(p.computationVersion) || 1,
-              corrections: [],
-              approvalHistory: [],
-            }
-          })
-          setPayrollDrafts((prev) => [
-            ...liveDrafts,
-            ...prev.filter((d) => !d.id.startsWith("PAY-DB-")),
-          ])
-        }
-      })
-      .catch((err) => console.warn("Could not load payrolls from API:", err))
+    const payrollAllowedRoles = [
+      "Accounting",
+      "Accountant",
+      "Budget Office",
+      "Office of the Chancellor",
+      "Cost Center Signatory",
+      "Cashier",
+      "HR Office",
+      "System Administrator",
+    ]
+    const disbursementAllowedRoles = [
+      "Cashier",
+      "Accounting",
+      "Accountant",
+      "Budget Office",
+      "Office of the Chancellor",
+      "System Administrator",
+    ]
+    const canReadPayrolls =
+      user.roles.some((r) => payrollAllowedRoles.includes(r)) ||
+      payrollAllowedRoles.includes(role)
+    const canReadDisbursements =
+      user.roles.some((r) => disbursementAllowedRoles.includes(r)) ||
+      disbursementAllowedRoles.includes(role)
 
-    disbursementApi
-      .getAll()
-      .then((records) => {
-        if (records && records.length) {
-          const releasedPayrollIds = new Set(
-            records
-              .filter((r) => r.status === "Released")
-              .map((r) => String(r.payrollId)),
-          )
-          setDvRecords((prev) =>
-            prev.map((dv) => {
-              const pId = dv.payrollId.replace(/^(PR|PAY)-/, "")
-              if (releasedPayrollIds.has(pId)) {
-                return { ...dv, releaseStatus: "Released" }
+    if (canReadPayrolls) {
+      payrollApi
+        .getAll()
+        .then((data) => {
+          if (data && data.length) {
+            const liveDrafts: PayrollDraft[] = data.map((p) => {
+              const draftMeta = (p as any).breakdown?.draftMeta
+              const basic = Number(p.basicPay) || 0
+              const gross = Number(p.grossPay) || basic
+              const deductions = Number(p.deductions) || 0
+              const resolvedTypeId =
+                draftMeta?.payrollTypeId || p.payrollTypeId || "general-payroll"
+              const resolvedTypeName =
+                draftMeta?.payrollTypeName ||
+                p.payrollTypeName ||
+                `${p.department || "General"} Payroll`
+              const resolvedFund = (draftMeta?.fundSource ||
+                p.fundSource ||
+                "F01") as any
+              const fallbackRow: PayrollRow = {
+                employeeId: String(p.employeeId || `EMP-${p.id}`),
+                employeeName: p.employeeName || `Employee ${p.id}`,
+                classification: resolvedTypeId.includes("faculty")
+                  ? "Faculty"
+                  : "Staff",
+                employmentType: "Permanent",
+                office: p.department || "General",
+                payrollTypeId: resolvedTypeId,
+                payrollTypeName: resolvedTypeName,
+                fund: resolvedFund,
+                payBasis: "Monthly",
+                sourceSubmissionId: `SUB-${p.id}`,
+                sourceTransmittalId: `TR-${p.id}`,
+                applicableRate: basic,
+                verifiedDaysWorked: 22,
+                attendanceSummary: "Verified attendance from PostgreSQL records",
+                approvedAbsenceSummary: "None",
+                basicPay: basic,
+                adjustments: [],
+                deductions:
+                  deductions > 0
+                    ? [
+                        {
+                          id: `DED-${p.id}`,
+                          name: "Standard Deductions",
+                          basis: "Mandatory Contributions & Tax",
+                          amount: deductions,
+                          explanation:
+                            "Calculated mandatory statutory deductions and withholding tax.",
+                        },
+                      ]
+                    : [],
+                calculationStatus: "Computed",
+                computationExplanation: `Basic: ₱${basic.toLocaleString()} - Deductions: ₱${deductions.toLocaleString()} = Net: ₱${(gross - deductions).toLocaleString()}`,
               }
-              return dv
-            }),
-          )
-        }
-      })
-      .catch((err) => console.warn("Could not load disbursements from API:", err))
-  }, [])
+              const stage = (draftMeta?.stage ||
+                (p.status === "Draft"
+                  ? "Draft"
+                  : p.status === "Approved"
+                    ? "Completed"
+                    : p.status === "Rejected" || (p.status as string) === "Returned"
+                      ? "Returned"
+                      : "For Approval")) as any
+              return {
+                id: `PAY-DB-${p.id}`,
+                payrollTypeId: resolvedTypeId,
+                payrollTypeName: resolvedTypeName,
+                fund: resolvedFund,
+                period: p.period || "November 2026",
+                periodStart: draftMeta?.periodStart || "2026-11-01",
+                periodEnd: draftMeta?.periodEnd || "2026-11-30",
+                rows:
+                  Array.isArray(draftMeta?.rows) && draftMeta.rows.length > 0
+                    ? draftMeta.rows
+                    : [fallbackRow],
+                includedSubmissionIds: Array.isArray(
+                  draftMeta?.includedSubmissionIds,
+                )
+                  ? draftMeta.includedSubmissionIds
+                  : [`SUB-${p.id}`],
+                exceptions: [],
+                stage,
+                approvalRouteConfigured: true,
+                createdBy: draftMeta?.createdBy || "PostgreSQL Database",
+                createdAt: p.createdAt || "2026-11-01T08:00:00+08:00",
+                updatedAt: p.updatedAt || "2026-11-01T08:00:00+08:00",
+                locked: stage === "Draft" ? false : Boolean(p.locked ?? true),
+                computationVersion: Number(p.computationVersion) || 1,
+                corrections: [],
+                approvalHistory: Array.isArray(draftMeta?.approvalHistory)
+                  ? draftMeta.approvalHistory
+                  : [],
+              }
+            })
+            setPayrollDrafts((prev) => [
+              ...liveDrafts,
+              ...prev.filter((d) => !d.id.startsWith("PAY-DB-")),
+            ])
+          }
+        })
+        .catch((err) => console.warn("Could not load payrolls from API:", err))
+    }
 
-  // The signed-in employee is the HR record linked to this account. HR edits flow into Employee pages.
-  const currentHrEmployee =
-    employeeForUsername(user.username, hrEmployees) ?? null
-  const mySubmissions = employeeSubmissions.filter(
-    (item) => item.employeeId === currentHrEmployee?.employeeId,
-  )
-  // Notifications belong to the linked demo employee; an unlinked account has none.
-  const myNotifications = currentHrEmployee ? employeeNotifications : []
+    if (canReadDisbursements) {
+      disbursementApi
+        .getAll()
+        .then((records) => {
+          if (records && records.length) {
+            const releasedPayrollIds = new Set(
+              records
+                .filter((r) => r.status === "Released")
+                .map((r) => String(r.payrollId)),
+            )
+            setDvRecords((prev) =>
+              prev.map((dv) => {
+                const pId = dv.payrollId.replace(/^(PR|PAY)-/, "")
+                if (releasedPayrollIds.has(pId)) {
+                  return { ...dv, releaseStatus: "Released" }
+                }
+                return dv
+              }),
+            )
+          }
+        })
+        .catch((err) => console.warn("Could not load disbursements from API:", err))
+    }
+  }, [role, user.roles])
+
+  // The signed-in employee is the HR record linked to this account, or a user account with assigned payroll types.
+  const linkedHrEmployee =
+    employeeForUsername(user.username, hrEmployees, user.employeeId) ?? null
+  const assignedUserPayrollType = user.payrollTypeIds?.[0]
+  const currentHrEmployee: HrEmployee | null = linkedHrEmployee
+    ? assignedUserPayrollType &&
+      linkedHrEmployee.assignments.every(
+        (a) => a.payrollTypeId !== assignedUserPayrollType,
+      )
+      ? {
+          ...linkedHrEmployee,
+          assignments: [
+            {
+              id: `USR-ASG-${user.accountId ?? user.username}`,
+              payrollTypeId: assignedUserPayrollType,
+              effectiveDate: DEMO_TODAY,
+              status: "Active",
+              verificationNote: "Assigned from user account configuration.",
+              fundSource: linkedHrEmployee.fundSource,
+            },
+            ...linkedHrEmployee.assignments.map((a) => ({
+              ...a,
+              status: "Previous" as const,
+            })),
+          ],
+        }
+      : linkedHrEmployee
+    : user.roles.includes("Employee") && assignedUserPayrollType
+      ? {
+          employeeId: user.accountId ?? `USR-${user.id ?? user.username}`,
+          name: user.name,
+          classification: assignedUserPayrollType.includes("faculty")
+            ? "Faculty"
+            : "Staff",
+          employmentType: assignedUserPayrollType.includes("job-order")
+            ? "Job Order"
+            : assignedUserPayrollType.includes("contractual")
+              ? "Contractual"
+              : assignedUserPayrollType.includes("temporary")
+                ? "Temporary"
+                : assignedUserPayrollType.includes("lecturer")
+                  ? "Lecturer"
+                  : "Permanent",
+          position: "Employee",
+          office: user.office || "University Office",
+          supervisor: "Alex Rivera",
+          employmentStatus: "Active",
+          appointmentStart: DEMO_TODAY,
+          appointmentEnd: "",
+          fundSource: "F01",
+          payBasis: "Monthly",
+          applicableRate: "0",
+          assignments: [
+            {
+              id: `USR-ASG-${user.accountId ?? user.username}`,
+              payrollTypeId: assignedUserPayrollType,
+              effectiveDate: DEMO_TODAY,
+              status: "Active",
+              verificationNote: "Assigned from user account configuration.",
+            },
+          ],
+          history: [],
+          username: user.username,
+        }
+      : null
+  const mySubmissions = currentHrEmployee
+    ? employeeSubmissions.filter(
+        (item) =>
+          item.employeeId === currentHrEmployee.employeeId ||
+          (user.accountId ? item.employeeId === user.accountId : false),
+      )
+    : []
+  // Notifications for the signed-in employee or active workflow role.
+  const myNotifications =
+    currentHrEmployee || user.roles.includes("Employee")
+      ? employeeNotifications
+      : []
   const mySupervisorNotifications = supervisorNotifications.filter(
     (item) =>
-      Boolean(user.accountId) && item.recipientAccountId === user.accountId,
+      item.recipientAccountId === "SUP-QUEUE" ||
+      (Boolean(user.accountId) && item.recipientAccountId === user.accountId),
   )
 
   const handleSupervisorSubmissionChanged = (
@@ -598,6 +950,113 @@ export function RolePortal({
         ]
       })
     }
+  }
+
+  const handleHrSubmissionChanged = (submission: VerificationSubmission) => {
+    const decision = submission.hrDecision
+    const now = decision?.reviewedAt || new Date().toISOString()
+
+    submissionsApi
+      .update(submission.id, {
+        status: submission.status,
+        remark: decision?.remarks,
+        ...(submission.status === "Returned" && decision
+          ? {
+              returnInfo: {
+                by: decision.reviewedBy || user.name || "HR Office",
+                at: now,
+                remarks: decision.remarks || "Returned for correction.",
+                affected: decision.affectedRequirement,
+              },
+            }
+          : {}),
+        ...(submission.status === "Verified" && decision
+          ? {
+              hrVerification: {
+                verifiedBy: decision.reviewedBy || user.name || "HR Office",
+                verifiedAt: now,
+                remarks: decision.remarks,
+              },
+            }
+          : {}),
+      })
+      .catch((err) =>
+        console.warn("Failed to persist HR decision to backend:", err),
+      )
+
+    setSupervisorSubmissions((items) =>
+      items.map((item) => (item.id === submission.id ? submission : item)),
+    )
+    setEmployeeSubmissions((items) =>
+      items.map((item) =>
+        item.id === submission.id
+          ? {
+              ...item,
+              status: submission.status,
+              remark: decision?.remarks ?? item.remark,
+              returnInfo:
+                submission.status === "Returned" && decision
+                  ? {
+                      by: decision.reviewedBy || "HR Office",
+                      at: now,
+                      remarks: decision.remarks || "Returned for correction.",
+                      affected: decision.affectedRequirement,
+                    }
+                  : item.returnInfo,
+            }
+          : item,
+      ),
+    )
+  }
+
+  const handleIssueTransmittal = (
+    record: TransmittalRecord,
+    submissionIds: string[],
+  ) => {
+    for (const subId of submissionIds) {
+      submissionsApi
+        .update(subId, {
+          status: "Transmitted",
+          transmittal: {
+            id: record.id,
+            issuedAt: record.issuedAt,
+            issuedBy: record.issuedBy,
+            receivingOffice: record.receivingOffice,
+            payrollTypeId: record.payrollTypeId,
+            payrollTypeName: record.payrollTypeName,
+            payrollPeriod: record.payrollPeriod,
+            fund: record.fund,
+          },
+        })
+        .catch((err) =>
+          console.warn(`Failed to persist transmittal status for ${subId}:`, err),
+        )
+    }
+
+    const idSet = new Set(submissionIds)
+    setSupervisorSubmissions((items) =>
+      items.map((item) =>
+        idSet.has(item.id) ? { ...item, status: "Transmitted" } : item,
+      ),
+    )
+    setEmployeeSubmissions((items) =>
+      items.map((item) =>
+        idSet.has(item.id) ? { ...item, status: "Transmitted" } : item,
+      ),
+    )
+    setAccountingNotifications((items) => [
+      {
+        id: `${record.id}-ACCT-TR`,
+        title: "New HR Transmittal Received",
+        description: `HR Office issued ${record.id} (${record.payrollTypeName} · ${record.payrollPeriod}) with ${record.included.length} verified submission${record.included.length === 1 ? "" : "s"}.`,
+        createdAt: record.issuedAt,
+        read: false,
+        category: "Payroll Preparation",
+        actionLabel: "Prepare Payroll",
+        onAction: () => openPayrollManagement(undefined, "create"),
+      },
+      ...items,
+    ])
   }
 
 
@@ -1461,26 +1920,34 @@ export function RolePortal({
     go(id)
   }
 
-  // Corrects a returned submission in place: earlier versions and the return history are kept.
-  const resubmitSubmission = (id: string, files: string[]) => {
+  // Corrects a returned submission in place: earlier versions and the return history are kept and persisted.
+  const resubmitSubmission = async (
+    id: string,
+    files: string[],
+    uploadedAttachments?: SubmissionAttachmentPayload[],
+  ) => {
+    const existingItem = employeeSubmissions.find((item) => item.id === id)
+    const nextVersions = [
+      ...(existingItem?.versions ?? []),
+      {
+        version: (existingItem?.versions?.length ?? 0) + 1,
+        submittedOn: DEMO_TODAY,
+        files,
+      },
+    ]
+    const nextResubmittedOn = [...(existingItem?.resubmittedOn ?? []), DEMO_TODAY]
+
+    const updatedFromServer = await submissionsApi.update(id, {
+      status: "Submitted",
+      versions: nextVersions,
+      resubmittedOn: nextResubmittedOn,
+      ...(uploadedAttachments && uploadedAttachments.length > 0
+        ? { attachments: uploadedAttachments }
+        : {}),
+    })
+
     setEmployeeSubmissions((items) =>
-      items.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              status: "Submitted" as const,
-              resubmittedOn: [...(item.resubmittedOn ?? []), DEMO_TODAY],
-              versions: [
-                ...(item.versions ?? []),
-                {
-                  version: (item.versions?.length ?? 0) + 1,
-                  submittedOn: DEMO_TODAY,
-                  files,
-                },
-              ],
-            }
-          : item,
-      ),
+      items.map((item) => (item.id === id ? updatedFromServer : item)),
     )
     const resubmittedAt = `${DEMO_TODAY}T09:00:00+08:00`
     const applyResubmit = (items: VerificationSubmission[]) =>
@@ -1491,24 +1958,34 @@ export function RolePortal({
           status: "Submitted" as const,
           submittedAt: resubmittedAt,
           resubmittedAt,
-          attachments: item.attachments.map((attachment, index) =>
-            index === 0 && files[0]
-              ? {
-                  ...attachment,
-                  filename: files[0],
+          attachments:
+            uploadedAttachments && uploadedAttachments.length > 0
+              ? uploadedAttachments.map((att) => ({
+                  requirementId: att.requirementId,
+                  filename: att.filename,
+                  documentType: att.documentType,
+                  available: true,
+                  previewAvailable: true,
                   uploadedAt: resubmittedAt,
-                  version: (attachment.version ?? 1) + 1,
-                  previousVersions: [
-                    ...(attachment.previousVersions ?? []),
-                    {
-                      version: attachment.version ?? 1,
-                      filename: attachment.filename,
-                      uploadedAt: attachment.uploadedAt,
-                    },
-                  ],
-                }
-              : attachment,
-          ),
+                }))
+              : item.attachments.map((attachment, index) =>
+                  index === 0 && files[0]
+                    ? {
+                        ...attachment,
+                        filename: files[0],
+                        uploadedAt: resubmittedAt,
+                        version: (attachment.version ?? 1) + 1,
+                        previousVersions: [
+                          ...(attachment.previousVersions ?? []),
+                          {
+                            version: attachment.version ?? 1,
+                            filename: attachment.filename,
+                            uploadedAt: attachment.uploadedAt,
+                          },
+                        ],
+                      }
+                    : attachment,
+                ),
         }
       })
     setVerificationSubmissions(applyResubmit)
@@ -1516,12 +1993,17 @@ export function RolePortal({
   }
 
   const markNotificationRead = (id: string) => {
+    persistReadNoticeIds(user.username, [id])
     setEmployeeNotifications((items) =>
       items.map((item) => (item.id === id ? { ...item, read: true } : item)),
     )
   }
 
   const markAllNotificationsRead = () => {
+    persistReadNoticeIds(
+      user.username,
+      employeeNotifications.map((item) => item.id),
+    )
     setEmployeeNotifications((items) =>
       items.map((item) => ({ ...item, read: true })),
     )
@@ -1653,6 +2135,27 @@ export function RolePortal({
     }
   }
 
+  const activeUnreadCount =
+    role === "Employee"
+      ? myNotifications.filter((n) => !n.read).length
+      : role === "Immediate Supervisor"
+        ? mySupervisorNotifications.filter((n) => !n.read).length
+        : role === "HR Office"
+          ? hrNotifications.filter((n) => !n.read).length
+          : role === "Accounting"
+            ? accountingNotifications.filter((n) => !n.read).length
+            : role === "Accountant"
+              ? accountantNotifications.filter(
+                  (n) => n.recipientUsername === user.username && !n.read,
+                ).length
+              : role === "Cost Center Signatory"
+                ? costCenterNotifications.filter((n) => !n.read).length
+                : role === "Budget Office"
+                  ? budgetNotifications.filter((n) => !n.read).length
+                  : role === "Office of the Chancellor"
+                    ? chancellorNotifications.filter((n) => !n.read).length
+                    : cashierNotifications.filter((n) => !n.read).length
+
   return (
     <div className={dark ? "dark" : undefined}>
       <div className="min-h-dvh bg-canvas text-text flex">
@@ -1692,7 +2195,9 @@ export function RolePortal({
                   aria-label={`${portalName[role]} portal`}
                   className="grid gap-1"
                 >
-                  {items.map((n) => {
+                  {items
+                    .filter((n) => n.id !== "notifications")
+                    .map((n) => {
                     const active = n.id === current.id
                     return (
                       <button
@@ -1715,13 +2220,6 @@ export function RolePortal({
                 </nav>
               </div>
               <div className="mt-auto">
-                {onSwitchUser && (
-                  <DevUserSwitcher
-                    currentUsername={user.username}
-                    currentRole={role}
-                    onSwitch={onSwitchUser}
-                  />
-                )}
                 <div className="border-t border-border px-5 py-4">
                   <p className="text-xs uppercase tracking-wider font-semibold text-text-muted">Access Level</p>
                   <p className="mt-1 text-sm font-semibold text-text">{portalName[role]}</p>
@@ -1764,36 +2262,159 @@ export function RolePortal({
                 </span>
               </p>
               {(() => {
-                const unreadCount =
+                const recent =
                   role === "Employee"
-                    ? myNotifications.filter((n) => !n.read).length
+                    ? myNotifications.map((n) => ({
+                        id: n.id,
+                        title: n.title,
+                        description: n.message,
+                        createdAt: n.date.includes("T")
+                          ? n.date
+                          : `${n.date}T08:00:00+08:00`,
+                        read: n.read,
+                        onAction: () => {
+                          markNotificationRead(n.id)
+                          goToSubmission(n.destination, n.submissionId)
+                        },
+                      }))
                     : role === "Immediate Supervisor"
-                      ? mySupervisorNotifications.filter((n) => !n.read).length
+                      ? mySupervisorNotifications.map((n) => ({
+                          id: n.id,
+                          title: n.title,
+                          description: n.description,
+                          createdAt: n.createdAt,
+                          read: n.read,
+                          onAction: () => {
+                            persistReadNoticeIds(user.username, [n.id])
+                            setSupervisorNotifications((prev) =>
+                              prev.map((item) =>
+                                item.id === n.id
+                                  ? { ...item, read: true }
+                                  : item,
+                              ),
+                            )
+                            openSupervisorReview(n.submissionId, n.targetSection)
+                          },
+                        }))
                       : role === "HR Office"
-                        ? hrNotifications.filter((n) => !n.read).length
+                        ? hrNotifications.map((n) => ({
+                            id: n.id,
+                            title: n.title,
+                            description: n.description,
+                            createdAt: n.createdAt,
+                            read: n.read,
+                            onAction: () => {
+                              persistReadNoticeIds(user.username, [n.id])
+                              setHrNotifications((prev) =>
+                                prev.map((item) =>
+                                  item.id === n.id
+                                    ? { ...item, read: true }
+                                    : item,
+                                ),
+                              )
+                              go("verification")
+                            },
+                          }))
                         : role === "Accounting"
-                          ? accountingNotifications.filter((n) => !n.read).length
+                          ? accountingNotifications.map((n) => ({
+                              id: n.id,
+                              title: n.title,
+                              description: n.description,
+                              createdAt: n.createdAt,
+                              read: n.read,
+                              onAction: () => go("notifications"),
+                            }))
                           : role === "Accountant"
-                            ? accountantNotifications.filter(
-                                (n) =>
-                                  n.recipientUsername === user.username &&
-                                  !n.read,
-                              ).length
+                            ? accountantNotifications
+                                .filter((n) => n.recipientUsername === user.username)
+                                .map((n) => ({
+                                  id: n.id,
+                                  title: n.title,
+                                  description: n.description,
+                                  createdAt: n.createdAt,
+                                  read: n.read,
+                                  onAction: () => go("notifications"),
+                                }))
                             : role === "Cost Center Signatory"
-                              ? costCenterNotifications.filter((n) => !n.read)
-                                  .length
+                              ? costCenterNotifications.map((n) => ({
+                                  id: n.id,
+                                  title: n.title,
+                                  description: n.description,
+                                  createdAt: n.createdAt,
+                                  read: n.read,
+                                  onAction: () => go("notifications"),
+                                }))
                               : role === "Budget Office"
-                                ? budgetNotifications.filter((n) => !n.read)
-                                    .length
+                                ? budgetNotifications.map((n) => ({
+                                    id: n.id,
+                                    title: n.title,
+                                    description: n.description,
+                                    createdAt: n.createdAt,
+                                    read: n.read,
+                                    onAction: () => go("notifications"),
+                                  }))
                                 : role === "Office of the Chancellor"
-                                  ? chancellorNotifications.filter(
-                                      (n) => !n.read,
-                                    ).length
-                                  : cashierNotifications.filter((n) => !n.read)
-                                      .length
+                                  ? chancellorNotifications.map((n) => ({
+                                      id: n.id,
+                                      title: n.title,
+                                      description: n.description,
+                                      createdAt: n.createdAt,
+                                      read: n.read,
+                                      onAction: () => go("notifications"),
+                                    }))
+                                  : cashierNotifications.map((n) => ({
+                                      id: n.id,
+                                      title: n.title,
+                                      description: n.description,
+                                      createdAt: n.createdAt,
+                                      read: n.read,
+                                      onAction: () => go("notifications"),
+                                    }))
+
+                const handleMarkAll = () => {
+                  const ids = recent.map((item) => item.id)
+                  persistReadNoticeIds(user.username, ids)
+                  if (role === "Employee") markAllNotificationsRead()
+                  else if (role === "Immediate Supervisor") {
+                    setSupervisorNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else if (role === "HR Office") {
+                    setHrNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else if (role === "Accounting") {
+                    setAccountingNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else if (role === "Accountant") {
+                    setAccountantNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else if (role === "Cost Center Signatory") {
+                    setCostCenterNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else if (role === "Budget Office") {
+                    setBudgetNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else if (role === "Office of the Chancellor") {
+                    setChancellorNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  } else {
+                    setCashierNotifications((items) =>
+                      items.map((item) => ({ ...item, read: true })),
+                    )
+                  }
+                }
+
                 return (
                   <PortalHeaderBell
-                    unreadCount={unreadCount}
+                    unreadCount={activeUnreadCount}
+                    recent={recent}
+                    onMarkAllRead={handleMarkAll}
                     onOpenAll={() => go("notifications")}
                   />
                 )
@@ -1880,8 +2501,9 @@ export function RolePortal({
                 />
               ) : role === "Employee" && current.id === "submissions" ? (
                 <MySubmissions
-                  submissions={employeeSubmissions}
+                  submissions={mySubmissions}
                   employee={currentHrEmployee}
+                  dbRequirements={payrollRequirements}
                   onResubmit={resubmitSubmission}
                   onAddSubmission={(submission) => {
                     setEmployeeSubmissions((items) => [submission, ...items])
@@ -2242,6 +2864,7 @@ export function RolePortal({
                   initialTab={hrTab === "reviewed" ? "reviewed" : "verify"}
                   reviewer={user.name}
                   onNavigate={goHr}
+                  onSubmissionChanged={handleHrSubmissionChanged}
                 />
               ) : role === "HR Office" && current.id === "attendance" ? (
                 <AttendanceLeave
@@ -2264,6 +2887,7 @@ export function RolePortal({
                   transmittals={transmittalRecords}
                   setTransmittals={setTransmittalRecords}
                   issuedBy={user.name}
+                  onIssueTransmittal={handleIssueTransmittal}
                 />
               ) : role === "HR Office" && current.id === "notifications" ? (
                 <PortalNotificationsPage

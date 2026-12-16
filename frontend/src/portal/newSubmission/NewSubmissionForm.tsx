@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, Icon } from '../../MsuPayroll'
 import { Modal, SelectField, Tag } from '../../admin/ui'
+import type { DocumentRequirementItem } from '../../api/payrollRequirements'
 import { demoFlag } from '../demoFlags'
 import {
   activeRequirements,
@@ -9,6 +10,7 @@ import {
   DEMO_TODAY,
   fileRules,
   formatScheduleDate,
+  mergeConfiguredRequirements,
   pendingRequirements,
   periodOptions,
   resolveAssignment,
@@ -25,7 +27,7 @@ const NO_PERIOD_MESSAGE = 'Select a payroll period to continue.'
 type Draft = {
   period: string
   circumstances: CircumstanceId[]
-  files: Record<string, File>
+  files: Record<string, File[]>
   missingEntries: 'no' | 'yes'
   explanation: string
 }
@@ -126,18 +128,19 @@ function ChoiceOption({
 // ---------- reusable document upload ----------
 
 function DocumentUpload({
-  requirement, file, error, showMissing, onSelect, onRemove,
+  requirement, files, error, showMissing, onSelect, onRemove,
 }: {
   requirement: DocumentRequirement
-  file?: File
+  files: File[]
   error?: string
   showMissing: boolean
-  onSelect: (file: File) => void
-  onRemove: () => void
+  onSelect: (files: File[]) => void
+  onRemove: (index?: number) => void
 }) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
-  const missing = !file && showMissing
+  const hasFiles = files.length > 0
+  const missing = !hasFiles && showMissing
   const label = requirement.applicability === 'mandatory' ? 'Required' : 'Required for this condition'
 
   return (
@@ -157,49 +160,75 @@ function DocumentUpload({
         </p>
       )}
 
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 text-sm" aria-live="polite">
-          {file ? (
-            <p className="flex items-center gap-2 font-medium text-success">
-              <Icon name="check" size={16} className="shrink-0" />
-              <span className="min-w-0 break-all text-text">{file.name}</span>
-              <span className="shrink-0 text-xs font-normal text-text-muted">{fileSize(file)} · Ready to submit</span>
-            </p>
-          ) : missing ? (
-            <p className="flex items-center gap-2 font-medium text-danger">
-              <Icon name="alert" size={16} className="shrink-0" /> Missing: select a file for {requirement.name}.
-            </p>
-          ) : (
-            <p className="text-text-muted">No file selected</p>
-          )}
-          {error && <p className="mt-1 flex items-center gap-2 text-xs font-medium text-danger"><Icon name="alert" size={14} />{error}</p>}
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <Button type="button" variant="secondary" onClick={() => input.current?.click()} aria-describedby={`${id}-name`} className="h-11 flex-1 sm:flex-none">
-            <Icon name={file ? 'pencil' : 'plus'} size={16} />
-            {file ? 'Replace file' : 'Select file'}
-          </Button>
-          {file && (
-            <Button type="button" variant="secondary" onClick={onRemove} aria-label={`Remove file for ${requirement.name}`} className="h-11 flex-1 sm:flex-none">
-              <Icon name="x" size={16} />
-              Remove
+      <div className="mt-4 flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 text-sm" aria-live="polite">
+            {hasFiles ? (
+              <p className="flex items-center gap-2 font-medium text-success">
+                <Icon name="check" size={16} className="shrink-0" />
+                <span>
+                  {files.length} file{files.length === 1 ? '' : 's'} attached · Ready to submit
+                </span>
+              </p>
+            ) : missing ? (
+              <p className="flex items-center gap-2 font-medium text-danger">
+                <Icon name="alert" size={16} className="shrink-0" /> Missing: select one or more files for {requirement.name}.
+              </p>
+            ) : (
+              <p className="text-text-muted">No files selected (you can upload multiple files)</p>
+            )}
+            {error && <p className="mt-1 flex items-center gap-2 text-xs font-medium text-danger"><Icon name="alert" size={14} />{error}</p>}
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button type="button" variant="secondary" onClick={() => input.current?.click()} aria-describedby={`${id}-name`} className="h-11 flex-1 sm:flex-none">
+              <Icon name="plus" size={16} />
+              {hasFiles ? 'Add more files' : 'Select files'}
             </Button>
-          )}
+            {hasFiles && (
+              <Button type="button" variant="secondary" onClick={() => onRemove()} aria-label={`Remove all files for ${requirement.name}`} className="h-11 flex-1 sm:flex-none">
+                <Icon name="x" size={16} />
+                {files.length > 1 ? 'Remove all' : 'Remove'}
+              </Button>
+            )}
+          </div>
+          {/* Visually hidden native picker; the buttons above are the accessible controls. */}
+          <input
+            ref={input}
+            type="file"
+            multiple
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            accept={fileRules.acceptedExtensions?.join(',')}
+            onChange={(e) => {
+              const pickedList = e.target.files ? Array.from(e.target.files) : []
+              if (pickedList.length > 0) onSelect(pickedList)
+              e.target.value = ''
+            }}
+          />
         </div>
-        {/* Visually hidden native picker; the buttons above are the accessible controls. */}
-        <input
-          ref={input}
-          type="file"
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
-          accept={fileRules.acceptedExtensions?.join(',')}
-          onChange={(e) => {
-            const picked = e.target.files?.[0]
-            if (picked) onSelect(picked)
-            e.target.value = ''
-          }}
-        />
+
+        {hasFiles && (
+          <ul className="divide-y divide-border rounded-control border border-border bg-canvas/50">
+            {files.map((file, idx) => (
+              <li key={`${file.name}-${file.size}-${idx}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <div className="min-w-0 flex items-center gap-2">
+                  <Icon name="check" size={14} className="shrink-0 text-success" />
+                  <span className="min-w-0 break-all font-medium text-text">{file.name}</span>
+                  <span className="shrink-0 text-xs text-text-muted">{fileSize(file)}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRemove(idx)}
+                  aria-label={`Remove ${file.name}`}
+                  className="shrink-0 rounded-control px-2 py-1 text-xs font-medium text-text-muted hover:bg-danger-soft hover:text-danger cursor-pointer transition-colors"
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   )
@@ -221,10 +250,17 @@ function PendingRequirement({ requirement }: { requirement: DocumentRequirement 
 
 export type ResubmitTarget = { id: string; period: string; remarks?: string; affected?: string }
 
+export type UploadedRequirementFile = {
+  requirementId: string
+  documentType: string
+  file: File
+}
+
 export function NewSubmissionForm({
   employee,
   existing,
   resubmit,
+  dbRequirements,
   onBack,
   onSubmit,
 }: {
@@ -234,9 +270,17 @@ export function NewSubmissionForm({
   existing: ExistingSubmission[]
   /** When set, the form corrects and resubmits this returned submission instead of creating a new one. */
   resubmit?: ResubmitTarget
+  /** Optional saved requirements from System Administrator Payroll Configuration. */
+  dbRequirements?: DocumentRequirementItem[]
   onBack: () => void
-  /** Local, simulated submit. Returns the record id so it can be shown on the success screen. */
-  onSubmit: (info: { payrollType: string; period: string; files: string[] }) => { id: string }
+  /** Uploads selected files and records the submission in PostgreSQL. */
+  onSubmit: (info: {
+    payrollType: string
+    period: string
+    files: string[]
+    attachments: UploadedRequirementFile[]
+    remark?: string
+  }) => Promise<{ id: string }> | { id: string }
 }) {
   const [step, setStep] = useState(0)
   const [draft, setDraft] = useState<Draft>(emptyDraft)
@@ -244,6 +288,8 @@ export function NewSubmissionForm({
   const [showErrors, setShowErrors] = useState(false)
   const [done, setDone] = useState<{ id: string; payrollType: string; period: string } | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const stepTitle = useRef<HTMLParagraphElement>(null)
   const firstRender = useRef(true)
 
@@ -251,7 +297,13 @@ export function NewSubmissionForm({
   const demoUnassigned = demoFlag('no-assignment')
   const record = employee && (demoUnassigned ? { ...employee, assignedPayrollTypeId: null } : employee)
   const assignment = record ? resolveAssignment(record) : null
-  const config = assignment?.status === 'assigned' ? assignment.config : null
+  const config = useMemo(
+    () =>
+      assignment?.status === 'assigned'
+        ? mergeConfiguredRequirements(assignment.config, dbRequirements ?? [])
+        : null,
+    [assignment, dbRequirements],
+  )
   const options = useMemo(() => (config ? periodOptions(config, existing) : []), [config, existing])
   const eligible = resubmit ? options.filter((item) => item.schedule.label === resubmit.period) : options.filter((item) => item.eligible)
   const blocked = options.filter((item) => !item.eligible && item.schedule.label !== resubmit?.period)
@@ -270,23 +322,55 @@ export function NewSubmissionForm({
 
   const active = useMemo(() => (config ? activeRequirements(config, draft.circumstances) : []), [config, draft.circumstances])
   const pending = useMemo(() => (config ? pendingRequirements(config, draft.circumstances) : []), [config, draft.circumstances])
-  const selectedCount = active.filter((d) => draft.files[d.id]).length
-  const missing = active.filter((d) => !draft.files[d.id])
+  const selectedCount = active.filter((d) => (draft.files[d.id]?.length ?? 0) > 0).length
+  const totalFilesCount = active.reduce((sum, d) => sum + (draft.files[d.id]?.length ?? 0), 0)
+  const missing = active.filter((d) => (draft.files[d.id]?.length ?? 0) === 0)
   const complete = missing.length === 0
 
   const patch = (changes: Partial<Draft>) => setDraft((d) => ({ ...d, ...changes }))
   const go = (next: number) => { setShowErrors(false); setStep(next) }
 
-  const selectFile = (doc: DocumentRequirement, file: File) => {
-    const problem = validateFile(file)
+  const selectFiles = (doc: DocumentRequirement, picked: File[]) => {
+    const validFiles: File[] = []
+    let firstProblem: string | null = null
+    for (const file of picked) {
+      const problem = validateFile(file)
+      if (problem) {
+        if (!firstProblem) firstProblem = problem
+      } else {
+        validFiles.push(file)
+      }
+    }
     setFileErrors((e) => {
       const { [doc.id]: _removed, ...rest } = e
-      return problem ? { ...rest, [doc.id]: problem } : rest
+      return firstProblem ? { ...rest, [doc.id]: firstProblem } : rest
     })
-    if (!problem) setDraft((d) => ({ ...d, files: { ...d.files, [doc.id]: file } }))
+    if (validFiles.length > 0) {
+      setDraft((d) => {
+        const existingFiles = d.files[doc.id] ?? []
+        const merged = [...existingFiles]
+        for (const f of validFiles) {
+          if (!merged.some((cur) => cur.name === f.name && cur.size === f.size)) {
+            merged.push(f)
+          }
+        }
+        return { ...d, files: { ...d.files, [doc.id]: merged } }
+      })
+    }
   }
-  const removeFile = (doc: DocumentRequirement) => {
-    setDraft((d) => { const { [doc.id]: _removed, ...rest } = d.files; return { ...d, files: rest } })
+  const removeFile = (doc: DocumentRequirement, index?: number) => {
+    setDraft((d) => {
+      if (index === undefined) {
+        const { [doc.id]: _removed, ...rest } = d.files
+        return { ...d, files: rest }
+      }
+      const remaining = (d.files[doc.id] ?? []).filter((_, idx) => idx !== index)
+      if (remaining.length === 0) {
+        const { [doc.id]: _removed, ...rest } = d.files
+        return { ...d, files: rest }
+      }
+      return { ...d, files: { ...d.files, [doc.id]: remaining } }
+    })
     setFileErrors((e) => { const { [doc.id]: _removed, ...rest } = e; return rest })
   }
   const toggleCircumstance = (id: CircumstanceId) =>
@@ -303,17 +387,44 @@ export function NewSubmissionForm({
     }
   }
 
-  const submit = () => {
-    setConfirming(false)
-    if (!config || !draft.period || !complete) return setShowErrors(true)
+  const submit = async () => {
+    if (submitting) return
+    if (!config || !draft.period || !complete) {
+      setConfirming(false)
+      return setShowErrors(true)
+    }
     // Never create a second ordinary submission for the same payroll type and period.
-    if (!resubmit && existing.some((item) => item.payrollType === config.name && item.period === draft.period)) return setStep(0)
-    const created = onSubmit({
-      payrollType: config.name,
-      period: draft.period,
-      files: active.map((doc) => draft.files[doc.id]?.name).filter((name): name is string => Boolean(name)),
-    })
-    setDone({ id: created.id, payrollType: config.name, period: draft.period })
+    if (!resubmit && existing.some((item) => item.payrollType === config.name && item.period === draft.period)) {
+      setConfirming(false)
+      return setStep(0)
+    }
+    setSubmitting(true)
+    setSubmitError(null)
+    try {
+      const attachments: UploadedRequirementFile[] = active.flatMap((doc) =>
+        (draft.files[doc.id] ?? []).map((file) => ({
+          requirementId: doc.id,
+          documentType: doc.name,
+          file,
+        })),
+      )
+      const created = await onSubmit({
+        payrollType: config.name,
+        period: draft.period,
+        files: attachments.map((a) => a.file.name),
+        attachments,
+        remark:
+          draft.missingEntries === 'yes' && draft.explanation.trim()
+            ? draft.explanation.trim()
+            : undefined,
+      })
+      setConfirming(false)
+      setDone({ id: created.id, payrollType: config.name, period: draft.period })
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Failed to upload documents and save submission. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const header = (
@@ -342,18 +453,17 @@ export function NewSubmissionForm({
     )
   }
 
-  // ----- success (demonstration only) -----
+  // ----- success -----
   if (done) {
     return (
       <div className="grid gap-7 font-sans">
         {header}
         <section className="rounded-card bg-surface p-5 elevate sm:p-8">
-          
-          <p ref={stepTitle} tabIndex={-1} role="heading" aria-level={2} className="mt-4 text-xl font-semibold leading-snug">{resubmit ? 'resubmission recorded' : 'submission recorded'}</p>
+          <p ref={stepTitle} tabIndex={-1} role="heading" aria-level={2} className="mt-4 text-xl font-semibold leading-snug">{resubmit ? 'Resubmission submitted' : 'Submission submitted'}</p>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
             {resubmit
-              ? <>Your existing submission was updated with the status <span className="font-semibold text-text">Submitted</span>. The returned version and its remarks are kept in the history. It is a record only.</>
-              : <>This sample submission was added to your My Submissions list with the status <span className="font-semibold text-text">Submitted</span>. It is a record only.</>}
+              ? <>Your existing submission was updated with the status <span className="font-semibold text-text">Submitted</span>. Earlier versions and return remarks remain recorded in your history.</>
+              : <>Your documents have been uploaded and saved to your My Submissions record with the status <span className="font-semibold text-text">Submitted</span>.</>}
           </p>
           <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-3">
             <Summary label="Submission ID" value={done.id} />
@@ -361,8 +471,8 @@ export function NewSubmissionForm({
             <Summary label="Payroll Period" value={done.period} />
           </dl>
           <div className="mt-5">
-            <Alert tone="info" title="Not a real submission">
-              Nothing was uploaded or sent. No office, supervisor, or HR staff received this, and no notifications were issued.
+            <Alert tone="success" title="Saved to submission queue">
+              Your Immediate Supervisor can now review and validate your uploaded documents before HR verification.
             </Alert>
           </div>
           <Button type="button" onClick={onBack} className="mt-6 w-full sm:w-auto">
@@ -523,7 +633,7 @@ export function NewSubmissionForm({
                 </div>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-text-muted">
-                Accepted file types and the maximum file size will be confirmed by the authorized office, so none are enforced yet. Files stay in your browser for this record and are not uploaded anywhere.
+                Accepted formats: PDF, JPG, PNG (up to 5 MB per file). Uploaded files are saved directly to your submission record for review.
               </p>
             </Section>
 
@@ -533,11 +643,11 @@ export function NewSubmissionForm({
                   <DocumentUpload
                     key={doc.id}
                     requirement={doc}
-                    file={draft.files[doc.id]}
+                    files={draft.files[doc.id] ?? []}
                     error={fileErrors[doc.id]}
                     showMissing={showErrors}
-                    onSelect={(f) => selectFile(doc, f)}
-                    onRemove={() => removeFile(doc)}
+                    onSelect={(picked) => selectFiles(doc, picked)}
+                    onRemove={(idx) => removeFile(doc, idx)}
                   />
                 ))}
               </div>
@@ -573,11 +683,11 @@ export function NewSubmissionForm({
                           <DocumentUpload
                             key={doc.id}
                             requirement={doc}
-                            file={draft.files[doc.id]}
+                            files={draft.files[doc.id] ?? []}
                             error={fileErrors[doc.id]}
                             showMissing={showErrors}
-                            onSelect={(f) => selectFile(doc, f)}
-                            onRemove={() => removeFile(doc)}
+                            onSelect={(picked) => selectFiles(doc, picked)}
+                            onRemove={(idx) => removeFile(doc, idx)}
                           />
                         ))}
                       </div>
@@ -657,15 +767,22 @@ export function NewSubmissionForm({
             >
               <ul className="divide-y divide-border rounded-control border border-border">
                 {active.map((doc) => {
-                  const file = draft.files[doc.id]
+                  const docFiles = draft.files[doc.id] ?? []
                   return (
-                    <li key={doc.id} className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <li key={doc.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                       <div>
                         <p className="text-sm font-semibold">{doc.name}</p>
                         <p className="mt-0.5 text-xs text-text-muted">{doc.applicability === 'mandatory' ? 'Primary required document' : `Required for ${circumstanceLabels[doc.trigger!]}`}</p>
                       </div>
-                      {file ? (
-                        <p className="flex items-center gap-2 text-sm font-medium"><Icon name="check" size={16} className="shrink-0 text-success" /><span className="break-all">{file.name}</span></p>
+                      {docFiles.length > 0 ? (
+                        <ul className="grid gap-1 sm:text-right">
+                          {docFiles.map((file, idx) => (
+                            <li key={`${file.name}-${idx}`} className="flex items-center gap-2 text-sm font-medium sm:justify-end">
+                              <Icon name="check" size={16} className="shrink-0 text-success" />
+                              <span className="break-all">{file.name}</span>
+                            </li>
+                          ))}
+                        </ul>
                       ) : (
                         <p className="flex items-center gap-2 text-sm font-medium text-danger"><Icon name="alert" size={16} className="shrink-0" />Missing</p>
                       )}
@@ -706,16 +823,47 @@ export function NewSubmissionForm({
       </div>
 
       {confirming && (
-        <Modal title={resubmit ? 'Resubmit your requirements?' : 'Submit your requirements?'} onClose={() => setConfirming(false)}>
+        <Modal
+          title={resubmit ? 'Resubmit your requirements?' : 'Submit your requirements?'}
+          onClose={() => {
+            if (!submitting) {
+              setSubmitError(null)
+              setConfirming(false)
+            }
+          }}
+        >
           <p className="text-sm leading-relaxed text-text-muted text-pretty">
             {resubmit
-              ? `Your corrected documents will be added as a new version of this ${draft.period} submission. The returned version and its remarks are kept.`
-              : `You are submitting ${selectedCount} document${selectedCount === 1 ? '' : 's'} for ${draft.period} under ${config?.name}. You cannot submit this payroll period again afterwards.`}
+              ? `Your corrected documents will be uploaded and added as a new version of this ${draft.period} submission. Earlier versions and return remarks remain in the history.`
+              : `You are submitting ${totalFilesCount} file${totalFilesCount === 1 ? '' : 's'} across ${selectedCount} document requirement${selectedCount === 1 ? '' : 's'} for ${draft.period} under ${config?.name}.`}
           </p>
-          <p className="mt-3 text-xs leading-relaxed text-text-muted">only: nothing is uploaded or sent to any office.</p>
+          {submitError && (
+            <div className="mt-3">
+              <Alert tone="danger" title="Submission failed">
+                {submitError}
+              </Alert>
+            </div>
+          )}
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" onClick={() => setConfirming(false)} className="h-11! px-5!">Review again</Button>
-            <Button type="button" onClick={submit} className="h-11! px-5!">{resubmit ? 'Confirm and resubmit' : 'Confirm and submit'}</Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => {
+                setSubmitError(null)
+                setConfirming(false)
+              }}
+              className="h-11! px-5!"
+            >
+              Review again
+            </Button>
+            <Button type="button" disabled={submitting} onClick={submit} className="h-11! px-5!">
+              {submitting
+                ? 'Uploading & submitting...'
+                : resubmit
+                  ? 'Confirm and resubmit'
+                  : 'Confirm and submit'}
+            </Button>
           </div>
         </Modal>
       )}

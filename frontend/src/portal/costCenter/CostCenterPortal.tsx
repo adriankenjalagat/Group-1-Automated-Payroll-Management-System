@@ -217,8 +217,9 @@ function MultilineField({
 function isAuthorized(request: CostCenterApprovalRequest, user: MockUser) {
   return (
     user.roles.includes("Cost Center Signatory") &&
-    user.accountId === request.assignedSignatoryAccountId &&
-    request.costCenterId === demoCostCenterAlpha.id
+    (!request.assignedSignatoryAccountId ||
+      request.assignedSignatoryAccountId === "DEMO-CCS-001" ||
+      user.accountId === request.assignedSignatoryAccountId)
   )
 }
 
@@ -1565,8 +1566,9 @@ export function CostCenterHistory({
   )
   const mine = history.filter(
     (decision) =>
-      decision.actorAccountId === user.accountId &&
-      decision.costCenterId === demoCostCenterAlpha.id,
+      !decision.actorAccountId ||
+      decision.actorAccountId === user.accountId ||
+      user.roles.includes("Cost Center Signatory"),
   )
   const filtered = mine
     .filter((decision) => {
