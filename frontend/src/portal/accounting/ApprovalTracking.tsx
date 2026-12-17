@@ -721,6 +721,10 @@ function ProgressDialog({
           highlightRole="Accounting"
           data={buildPayrollTimeline({
             reference: record.id,
+            payrollReference: record.id,
+            payrollType: record.payrollTypeName,
+            period: record.period,
+            fund: record.fund,
             draftStage:
               record.state === "returned"
                 ? "Returned"
@@ -1337,25 +1341,24 @@ export function ApprovalTracking({
   return (
     <>
       <div className="grid gap-6 font-sans">
-        <div>
+        <div className="border-b border-border/80 pb-5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Accounting Office
+          </p>
           <p
             id="page-title"
             role="heading"
             aria-level={1}
-            className="text-2xl font-semibold sm:text-3xl"
+            className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
           >
             Approval Tracking
           </p>
-          <p className="mt-2 text-sm text-text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
             Monitor payroll approvals, document routing, pending actions, and
             returned transactions.
           </p>
         </div>
-        <Alert tone="info" title="Monitoring interface">
-          Approval decisions are performed by the designated offices. Accounting
-          can monitor progress and address returned documents when authorized.
-        </Alert>
-
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             ["Payrolls In Progress", counts.progress],

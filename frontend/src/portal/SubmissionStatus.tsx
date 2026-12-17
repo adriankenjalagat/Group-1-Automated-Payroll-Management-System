@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { Alert, Button, Icon } from '../MsuPayroll'
 import { SelectField, Tag } from '../admin/ui'
 import { StatusBadge, type Submission } from './MySubmissions'
+import type { PayslipRecord } from './MyPayslips'
 import { demoFlag } from './demoFlags'
 import { PayrollTimeline, buildSubmissionTimeline } from './shared/PayrollTimeline'
 
@@ -211,11 +212,13 @@ function ProgressTracker({ status, events }: { status: SubmissionStatusName; eve
 export function SubmissionStatus({
   submissions,
   selectedId,
+  payslipRecords = [],
   onBack,
   onOpenDetails,
 }: {
   submissions: Submission[]
   selectedId: string | null
+  payslipRecords?: PayslipRecord[]
   onBack: () => void
   onOpenDetails: (id: string) => void
 }) {
@@ -230,8 +233,14 @@ export function SubmissionStatus({
   const header = (
     <div>
       <Button type="button" variant="link" onClick={onBack} className="-ml-1 mb-3"><Icon name="arrowLeft" size={16} /> Back to My Submissions</Button>
-      <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">Submission Status</p>
-      <p className="mt-2 text-sm leading-relaxed text-text-muted">Track the review progress of your payroll document submission.</p>
+      <div className="border-b border-border/80 pb-5">
+        <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+          <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+          MSU–Naawan · Employee Portal
+        </p>
+        <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-bold tracking-tight leading-tight sm:text-[1.75rem] text-text">Submission Status</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-text-muted">Track the review progress of your payroll document submission.</p>
+      </div>
     </div>
   )
 
@@ -324,9 +333,17 @@ export function SubmissionStatus({
             highlightRole="Employee"
             data={buildSubmissionTimeline({
               reference: submission.id,
+              payrollType: submission.payrollType,
+              period: submission.period,
               status,
               submittedAt: submission.submittedOn,
               returnRemarks: submission.returnInfo?.remarks ?? detail.returned?.remarks,
+              releasedAt: payslipRecords.find(
+                (ps) =>
+                  ps.releaseStatus === 'Released' &&
+                  (!submission.employeeId || ps.employeeId === submission.employeeId) &&
+                  ps.period.toLowerCase() === submission.period.toLowerCase(),
+              )?.releaseDate,
             })}
           />
 

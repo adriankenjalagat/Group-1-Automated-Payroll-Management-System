@@ -4,10 +4,12 @@ import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
 import { MyAccount, profileFor } from "../../account/MyAccount"
 import type { MockUser } from "../../auth/mockData"
+import { approvalsApi } from "../../api/approvals"
 import {
   PayrollTimeline,
+  PayrollTimelineTracker,
   buildDvTimeline,
-  buildRoleOverviewTimeline,
+  type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
 import { OfficialDisbursementVoucherForm } from "../shared/msuTemplates"
 import {
@@ -105,17 +107,21 @@ type PageHeaderProps = {
 
 function PageHeader({ title, subtitle }: PageHeaderProps) {
   return (
-    <div>
+    <div className="border-b border-border/80 pb-5">
+      <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+        <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+        MSU–Naawan · Office of the Accountant
+      </p>
       <p
         id="page-title"
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="text-2xl font-semibold sm:text-3xl"
+        className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
       >
         {title}
       </p>
-      <p className="mt-2 text-sm text-text-muted">{subtitle}</p>
+      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">{subtitle}</p>
     </div>
   )
 }
@@ -206,7 +212,7 @@ function approvalReady(record: DvRecord) {
     pendingForAccountant(record) &&
     record.chancellorRouteConfigured === true &&
     record.amount !== null &&
-    record.amount === record.payrollSnapshot.netPay &&
+    Math.abs(record.amount - record.payrollSnapshot.netPay) < 0.01 &&
     record.supportingDocuments.every((document) => document.available)
   )
 }
@@ -389,7 +395,7 @@ function DvDetail({
         record.budgetDocument.approved,
     ],
     ["Accounting checked the DV", Boolean(record.checkedAt)],
-    ["DV amount matches the confirmed source total", difference === 0],
+    ["DV amount matches the confirmed source total", difference !== null && Math.abs(difference) < 0.01],
     [
       "Supporting documents are available",
       record.supportingDocuments.every((item) => item.available),
@@ -402,7 +408,7 @@ function DvDetail({
     ],
   ] as const
 
-  const approve = () => {
+  const approve = async () => {
     if (saving || decisionLock.current) return
     const currentPending = pendingForAccountant(record)
     if (!currentPending || !approvalReady(record)) {
@@ -429,6 +435,30 @@ function DvDetail({
       priorWorkflowStage: record.stage,
       nextWorkflowStage: "Awaiting Chancellor Review",
       nextHoldingOffice: "Office of the Chancellor",
+    }
+    const numericPayrollId = parseInt(
+      String(record.payrollId || record.id).replace(/\D/g, ""),
+      10,
+    )
+    if (!isNaN(numericPayrollId)) {
+      try {
+        await approvalsApi.submitDecision({
+          payrollId: numericPayrollId,
+          documentType: "DV",
+          stage: "ACCOUNTANT",
+          decision: "Approved",
+          remarks: approvalRemarks.trim() || undefined,
+          decisionPayload: decision,
+        })
+      } catch (e: any) {
+        console.error("Failed to persist Accountant DV approval:", e)
+        setSaveError(
+          e?.message || "Failed to persist Accountant DV certification.",
+        )
+        decisionLock.current = false
+        setSaving(false)
+        return
+      }
     }
     setRecords((items) =>
       items.map((item) => {
@@ -484,7 +514,7 @@ function DvDetail({
     setReturnStep("confirm")
   }
 
-  const confirmReturn = () => {
+  const confirmReturn = async () => {
     if (saving || decisionLock.current || !returnRemarks.trim()) return
     if (!pendingForAccountant(record)) {
       setSaveError(
@@ -498,6 +528,10 @@ function DvDetail({
     const routing =
       record.activeRoutingInstance ?? `${record.id}-ACCOUNTANT-ROUTE`
     const remarks = returnRemarks.trim()
+    const issueSource =
+      returnSection === "Payroll Summary"
+        ? "Payroll source"
+        : "Accounting DV review"
     const decision: AccountantDecisionEvent = {
       id: `${record.id}-ACCOUNTANT-RETURNED-${Date.now()}`,
       dvId: record.id,
@@ -511,6 +545,28 @@ function DvDetail({
       priorWorkflowStage: record.stage,
       nextWorkflowStage: "Returned to Accounting",
       nextHoldingOffice: "Accounting Section",
+    }
+    const numericPayrollId = parseInt(
+      String(record.payrollId || record.id).replace(/\D/g, ""),
+      10,
+    )
+    if (!isNaN(numericPayrollId)) {
+      try {
+        await approvalsApi.submitDecision({
+          payrollId: numericPayrollId,
+          documentType: "DV",
+          stage: "ACCOUNTANT",
+          decision: "Returned",
+          remarks,
+          decisionPayload: { ...decision, issueSource },
+        })
+      } catch (e: any) {
+        console.error("Failed to persist Accountant DV return:", e)
+        setSaveError(e?.message || "Failed to persist Accountant DV return.")
+        decisionLock.current = false
+        setSaving(false)
+        return
+      }
     }
     setRecords((items) =>
       items.map((item) => {
@@ -543,10 +599,7 @@ function DvDetail({
             at,
             remarks,
             stage: "Accountant DV Review",
-            issueSource:
-              returnSection === "Payroll Summary"
-                ? "Payroll source"
-                : "Accounting DV review",
+            issueSource,
             recheckAuthorized: true,
           },
         }
@@ -1189,25 +1242,11 @@ function DvDetail({
         >
           <Alert tone="success" title="Decision recorded">
             {success.action === "Approved"
-              ? "The Accountant approval has been recorded in the system. The voucher is now awaiting the Office of the Chancellor's review."
-              : "The return has been recorded in the system. The voucher is now assigned to the Accounting Section for review."}
+              ? "The Accountant approval has been saved. The voucher is now awaiting the Office of the Chancellor's final approval."
+              : "The return has been saved. The voucher is now assigned to the Accounting Section for review."}
           </Alert>
-          <p className="mt-4 text-xs text-text-muted">
-            No actual electronic delivery to a university office occurred.
-          </p>
           <div className="mt-5 flex flex-col gap-3">
-            <Button
-              type="button"
-              onClick={() =>
-                onHistory(
-                  success.action === "Approved" ? "approved" : "returned",
-                  success.decisionId,
-                )
-              }
-            >
-              View Decision History
-            </Button>
-            <Button type="button" variant="secondary" onClick={onPending}>
+            <Button type="button" onClick={onPending}>
               Back to Pending DVs
             </Button>
           </div>
@@ -1295,10 +1334,17 @@ export function AccountantDvReview({
             highlightRole="Accountant"
             data={buildDvTimeline({
               reference: selected.id,
+              payrollReference: selected.payrollId,
+              payrollType: selected.payrollTypeName,
+              period: selected.period,
+              fund: selected.fund,
               stage: selected.stage,
               releaseStatus: selected.releaseStatus,
               preparedAt: selected.generatedAt,
               forwardedAt: selected.forwardedAt,
+              chancellorApprovedAt: selected.chancellorDecisions?.find(
+                (d) => d.action === "Approved",
+              )?.recordedAt,
               returnRemarks: selected.returnInfo?.remarks,
             })}
           />
@@ -1915,12 +1961,12 @@ function SummaryCard({
   onAction: () => void
 }) {
   return (
-    <section className="rounded-card bg-surface p-5 elevate">
-      <p className="text-sm font-semibold text-text-muted">{title}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums">{count}</p>
-      <p className="mt-2 min-h-10 text-sm text-text-muted">{description}</p>
-      <Button type="button" variant="link" className="mt-3" onClick={onAction}>
-        {action}
+    <section className="msu-kpi-card flex flex-col rounded-card bg-surface p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-text">{count}</p>
+      <p className="mt-2 min-h-10 text-xs sm:text-sm text-text-muted leading-relaxed">{description}</p>
+      <Button type="button" variant="link" className="mt-auto pt-3 self-start px-0" onClick={onAction}>
+        {action} <Icon name="arrowRight" size={14} />
       </Button>
     </section>
   )
@@ -1950,163 +1996,112 @@ export function AccountantDashboard({
   const approved = decisions.filter(
     ({ decision }) => decision.action === "Approved",
   )
-  const returned = decisions.filter(
-    ({ decision }) => decision.action === "Returned",
-  )
   return (
     <div className="grid gap-6">
-      <div>
-        <PageHeader
-          title="Accountant Dashboard"
-          subtitle="Monitor Disbursement Vouchers awaiting review and your recent approval decisions."
-        />
-        <p className="mt-5 text-lg font-semibold">Welcome back, {user.name}</p>
-      </div>
-      <PayrollTimeline
-        highlightRole="Accountant"
-        data={buildRoleOverviewTimeline("Accountant")}
+      <PageHeader
+        title="Accountant Dashboard"
+        subtitle={`Welcome back, ${user.name}. Monitor Disbursement Vouchers awaiting certification and your recent approval decisions.`}
       />
-      <Alert tone="info" title="Accountant responsibility">
-        This portal supports DV review decisions only. It does not create or
-        compute payroll, prepare budget documents, approve as Chancellor, or
-        release payments.
-      </Alert>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <PayrollTimelineTracker
+        highlightRole="Accountant"
+        emptyTitle="No Disbursement Vouchers routed to Accountant yet"
+        emptyDescription="Payrolls forwarded by Accounting for Accountant certification will appear here as individual timelines."
+        items={records
+          .filter(
+            (record) =>
+              pendingForAccountant(record) ||
+              record.stage === "Awaiting Chancellor Review" ||
+              record.stage === "DV Approved" ||
+              decisionsFor(record).length > 0,
+          )
+          .sort((a, b) => {
+            const aPend = pendingForAccountant(a) ? 0 : 1
+            const bPend = pendingForAccountant(b) ? 0 : 1
+            if (aPend !== bPend) return aPend - bPend
+            return (b.forwardedAt ?? b.generatedAt ?? "").localeCompare(
+              a.forwardedAt ?? a.generatedAt ?? "",
+            )
+          })
+          .map((record): TrackablePayrollItem => ({
+            id: record.id,
+            label: `${record.payrollId} (${record.id}) · ${record.payrollTypeName} · ${record.period} (${record.fund})`,
+            data: buildDvTimeline({
+              reference: record.id,
+              payrollReference: record.payrollId,
+              payrollType: record.payrollTypeName,
+              period: record.period,
+              fund: record.fund,
+              stage: record.stage,
+              releaseStatus: record.releaseStatus,
+              preparedAt: record.generatedAt,
+              forwardedAt: record.forwardedAt,
+              chancellorApprovedAt: record.chancellorDecisions?.find(
+                (d) => d.action === "Approved",
+              )?.recordedAt,
+              returnRemarks: record.returnInfo?.remarks,
+            }),
+          }))}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
         <SummaryCard
           title="Pending DV Reviews"
           count={pending.length}
-          description="Disbursement Vouchers requiring your decision."
-          action="Review Pending DVs"
+          description="Forwarded Disbursement Vouchers awaiting Accountant certification."
+          action="Open DV Review"
           onAction={() => onReview()}
         />
         <SummaryCard
-          title="Approved by You"
+          title="Certified by You"
           count={approved.length}
-          description="Vouchers you have approved. Chancellor review remains separate."
-          action="View Approvals"
-          onAction={() => onHistory("approved")}
+          description="Disbursement Vouchers certified and routed to the Office of the Chancellor."
+          action="Review DVs"
+          onAction={() => onReview()}
         />
-        <SummaryCard
-          title="Returned by You"
-          count={returned.length}
-          description="Vouchers returned to Accounting for correction."
-          action="View Returns"
-          onAction={() => onHistory("returned")}
-        />
-      </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-card bg-surface p-5 elevate">
-          <SectionHeader
-            title="Disbursement Vouchers Requiring Review"
-            description="Vouchers currently awaiting your approval decision."
-            action="View All"
-            onAction={() => onReview()}
-          />
-          {pending.length ? (
-            <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-              {pending.slice(0, 5).map((record) => (
-                <li
-                  key={record.id}
-                  className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-                >
-                  <div>
-                    <p className="font-semibold">{record.id}</p>
-                    <p className="mt-1 text-sm">
-                      {record.payrollId} · {record.payrollTypeName}
-                    </p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      {record.period} · {record.fund} ·{" "}
-                      {record.amount === null
-                        ? "Amount unavailable"
-                        : peso.format(record.amount)}
-                      {record.forwardedAt
-                        ? ` · Received ${dateTime.format(new Date(record.forwardedAt))}`
-                        : ""}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => onReview(record.id)}
-                  >
-                    Review DV
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-5 rounded-control bg-canvas p-6 text-center font-semibold">
-              No Disbursement Vouchers currently require your review.
-            </p>
-          )}
-        </section>
-        <section className="rounded-card bg-surface p-5 elevate">
-          <SectionHeader
-            title="Recent Decisions"
-            description="Your recently recorded Disbursement Voucher approvals and returns."
-            action="View Decision History"
-            onAction={() => onHistory()}
-          />
-          {decisions.length ? (
-            <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-              {decisions.slice(0, 5).map(({ record, decision }) => (
-                <li
-                  key={decision.id}
-                  className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">{record.id}</p>
-                      <DecisionStatus decision={decision} />
-                    </div>
-                    <p className="mt-1 text-sm">{record.payrollId}</p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      {dateTime.format(new Date(decision.recordedAt))}
-                      {decision.action === "Returned" && decision.remarks
-                        ? ` · ${decision.remarks.slice(0, 80)}`
-                        : ""}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="link"
-                    onClick={() =>
-                      onHistory(
-                        decision.action === "Approved"
-                          ? "approved"
-                          : "returned",
-                        decision.id,
-                      )
-                    }
-                  >
-                    View Details
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-5 rounded-control bg-canvas p-6 text-center font-semibold">
-              No Accountant decisions have been recorded yet.
-            </p>
-          )}
-        </section>
       </div>
       <section className="rounded-card bg-surface p-5 elevate">
         <SectionHeader
-          title="Quick Actions"
-          description="Open the Accountant tools used for DV review."
+          title="Disbursement Vouchers Requiring Review"
+          description="Vouchers forwarded by Accounting awaiting Accountant certification."
+          action="View All"
+          onAction={() => onReview()}
         />
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-          <Button type="button" onClick={() => onReview()}>
-            Review Pending DVs
-          </Button>
-          <Button type="button" variant="secondary" onClick={() => onHistory()}>
-            View Decision History
-          </Button>
-          <Button type="button" variant="secondary" onClick={onNotifications}>
-            Notifications
-          </Button>
-        </div>
+        {pending.length ? (
+          <ul className="mt-5 divide-y divide-border rounded-control border border-border">
+            {pending.slice(0, 6).map((record) => (
+              <li
+                key={record.id}
+                className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+              >
+                <div>
+                  <p className="font-semibold">{record.id}</p>
+                  <p className="mt-1 text-sm">
+                    {record.payrollId} · {record.payrollTypeName}
+                  </p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    {record.period} · {record.fund} ·{" "}
+                    {record.amount === null
+                      ? "Amount unavailable"
+                      : peso.format(record.amount)}
+                    {record.forwardedAt
+                      ? ` · Received ${dateTime.format(new Date(record.forwardedAt))}`
+                      : ""}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => onReview(record.id)}
+                >
+                  Review DV
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-5 rounded-control bg-canvas p-6 text-center font-semibold">
+            No Disbursement Vouchers currently require your review.
+          </p>
+        )}
       </section>
     </div>
   )

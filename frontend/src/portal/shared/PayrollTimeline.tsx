@@ -1,6 +1,7 @@
 import clsx from "clsx"
 import { useState } from "react"
 import { Icon, StatusBadge } from "../../MsuPayroll"
+import type { BackendPayrollRecord } from "../../api/payroll"
 
 export type PayrollStageId =
   | "employee-submission"
@@ -160,11 +161,22 @@ export type PayrollTimelineStage = PayrollStageDefinition & {
 
 export type PayrollTimelineData = {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
+  subjectLabel?: string
   title?: string
   stages: PayrollTimelineStage[]
   currentHolder: string
   nextHandoff: string
   returnedReason?: string
+}
+
+export type TrackablePayrollItem = {
+  id: string
+  label: string
+  data: PayrollTimelineData
 }
 
 type StageOverride = Partial<
@@ -175,6 +187,11 @@ export function buildTimelineFromStageIndex(
   activeIndex: number,
   options?: {
     reference?: string
+    payrollReference?: string
+    payrollType?: string
+    period?: string
+    fund?: string
+    subjectLabel?: string
     title?: string
     completedAll?: boolean
     returned?: boolean
@@ -226,6 +243,11 @@ export function buildTimelineFromStageIndex(
 
   return {
     reference: options?.reference,
+    payrollReference: options?.payrollReference,
+    payrollType: options?.payrollType,
+    period: options?.period,
+    fund: options?.fund,
+    subjectLabel: options?.subjectLabel,
     title: options?.title,
     stages,
     currentHolder: options?.currentHolder ?? defaultHolder,
@@ -236,6 +258,11 @@ export function buildTimelineFromStageIndex(
 
 export function buildSubmissionTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
+  subjectLabel?: string
   status: string
   submittedAt?: string
   submittedBy?: string
@@ -248,6 +275,7 @@ export function buildSubmissionTimeline(params: {
   transmittedAt?: string
   transmittalId?: string
   payrollStage?: string
+  budgetStage?: string
   dvStage?: string
   releasedAt?: string
   returnedBy?: string
@@ -261,16 +289,39 @@ export function buildSubmissionTimeline(params: {
   if (params.releasedAt || status === "Released" || status === "Completed") {
     activeIndex = 11
     completedAll = true
+  } else if (
+    params.dvStage === "DV Approved" ||
+    params.dvStage === "Chancellor Approved"
+  ) {
+    activeIndex = 11
   } else if (params.dvStage === "Awaiting Chancellor Review") {
     activeIndex = 10
   } else if (params.dvStage === "Awaiting Accountant Review") {
     activeIndex = 9
+  } else if (
+    params.dvStage === "Returned to Accounting" ||
+    params.dvStage === "Returned"
+  ) {
+    activeIndex = 8
+    returned = true
   } else if (params.dvStage) {
     activeIndex = 8
-  } else if (params.payrollStage === "For Approval") {
-    activeIndex = 5
+  } else if (params.budgetStage === "Ready for DV") {
+    activeIndex = 8
+  } else if (params.budgetStage === "Awaiting Cost Center Approval") {
+    activeIndex = 7
+  } else if (params.budgetStage === "Returned to Budget Office") {
+    activeIndex = 6
+    returned = true
+  } else if (params.budgetStage === "Draft") {
+    activeIndex = 6
   } else if (params.payrollStage === "Completed") {
     activeIndex = 6
+  } else if (params.payrollStage === "For Approval") {
+    activeIndex = 5
+  } else if (params.payrollStage === "Returned") {
+    activeIndex = 4
+    returned = true
   } else if (params.payrollStage) {
     activeIndex = 4
   } else if (status === "Transmitted") {
@@ -288,6 +339,11 @@ export function buildSubmissionTimeline(params: {
 
   return buildTimelineFromStageIndex(activeIndex, {
     reference: params.reference,
+    payrollReference: params.payrollReference,
+    payrollType: params.payrollType,
+    period: params.period,
+    fund: params.fund,
+    subjectLabel: params.subjectLabel ?? params.submittedBy,
     completedAll,
     returned,
     returnedReason: params.returnRemarks,
@@ -335,6 +391,10 @@ export function buildSubmissionTimeline(params: {
 
 export function buildPayrollTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
   draftStage: string
   budgetStage?: string
   dvStage?: string
@@ -352,6 +412,7 @@ export function buildPayrollTimeline(params: {
     activeIndex = 11
     completedAll = true
   } else if (
+    params.dvStage === "DV Approved" ||
     params.dvStage === "Chancellor Approved" ||
     params.releaseStatus === "Ready for Release"
   ) {
@@ -390,6 +451,10 @@ export function buildPayrollTimeline(params: {
 
   return buildTimelineFromStageIndex(activeIndex, {
     reference: params.reference,
+    payrollReference: params.payrollReference ?? params.reference,
+    payrollType: params.payrollType,
+    period: params.period,
+    fund: params.fund,
     completedAll,
     returned,
     returnedReason: params.returnRemarks,
@@ -408,17 +473,28 @@ export function buildPayrollTimeline(params: {
 
 export function buildCostCenterTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
   documentType: "Payroll" | "ORAS" | "BURAS" | string
   state: "Pending" | "Approved" | "Returned" | string
   actor?: string
   timestamp?: string
   remarks?: string
 }): PayrollTimelineData {
+  const meta = {
+    reference: params.reference,
+    payrollReference: params.payrollReference,
+    payrollType: params.payrollType,
+    period: params.period,
+    fund: params.fund,
+  }
   const isPayroll = params.documentType === "Payroll"
   if (isPayroll) {
     if (params.state === "Approved") {
       return buildTimelineFromStageIndex(6, {
-        reference: params.reference,
+        ...meta,
         overrides: {
           "cost-center-payroll": {
             state: "completed",
@@ -431,7 +507,7 @@ export function buildCostCenterTimeline(params: {
     }
     if (params.state === "Returned") {
       return buildTimelineFromStageIndex(4, {
-        reference: params.reference,
+        ...meta,
         returned: true,
         returnedReason: params.remarks,
         overrides: {
@@ -445,7 +521,7 @@ export function buildCostCenterTimeline(params: {
       })
     }
     return buildTimelineFromStageIndex(5, {
-      reference: params.reference,
+      ...meta,
       overrides: {
         "cost-center-payroll": {
           state: "current",
@@ -458,7 +534,7 @@ export function buildCostCenterTimeline(params: {
   // ORAS / BURAS
   if (params.state === "Approved") {
     return buildTimelineFromStageIndex(8, {
-      reference: params.reference,
+      ...meta,
       overrides: {
         "cost-center-budget": {
           state: "completed",
@@ -471,7 +547,7 @@ export function buildCostCenterTimeline(params: {
   }
   if (params.state === "Returned") {
     return buildTimelineFromStageIndex(6, {
-      reference: params.reference,
+      ...meta,
       returned: true,
       returnedReason: params.remarks,
       overrides: {
@@ -485,7 +561,7 @@ export function buildCostCenterTimeline(params: {
     })
   }
   return buildTimelineFromStageIndex(7, {
-    reference: params.reference,
+    ...meta,
     overrides: {
       "cost-center-budget": {
         state: "current",
@@ -497,6 +573,10 @@ export function buildCostCenterTimeline(params: {
 
 export function buildBudgetTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
   stage: string
   updatedAt?: string
   returnRemarks?: string
@@ -523,6 +603,10 @@ export function buildBudgetTimeline(params: {
 
   return buildTimelineFromStageIndex(activeIndex, {
     reference: params.reference,
+    payrollReference: params.payrollReference,
+    payrollType: params.payrollType,
+    period: params.period,
+    fund: params.fund,
     completedAll,
     returned,
     returnedReason: params.returnRemarks,
@@ -540,6 +624,10 @@ export function buildBudgetTimeline(params: {
 
 export function buildDvTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
   stage: string
   releaseStatus?: string
   preparedAt?: string
@@ -555,6 +643,7 @@ export function buildDvTimeline(params: {
     activeIndex = 11
     completedAll = true
   } else if (
+    params.stage === "DV Approved" ||
     params.stage === "Chancellor Approved" ||
     params.stage === "Approved" ||
     params.stage === "Ready for Release"
@@ -576,6 +665,10 @@ export function buildDvTimeline(params: {
 
   return buildTimelineFromStageIndex(activeIndex, {
     reference: params.reference,
+    payrollReference: params.payrollReference,
+    payrollType: params.payrollType,
+    period: params.period,
+    fund: params.fund,
     completedAll,
     returned,
     returnedReason: params.returnRemarks,
@@ -599,6 +692,10 @@ export function buildDvTimeline(params: {
 
 export function buildCashierTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
+  period?: string
+  fund?: string
   processingState: string
   chancellorApprovedAt?: string
   releasedAt?: string
@@ -607,6 +704,10 @@ export function buildCashierTimeline(params: {
   const isReleased = params.processingState === "Released"
   return buildTimelineFromStageIndex(11, {
     reference: params.reference,
+    payrollReference: params.payrollReference ?? params.reference,
+    payrollType: params.payrollType,
+    period: params.period,
+    fund: params.fund,
     completedAll: isReleased,
     currentHolder: isReleased
       ? "Completed — Released & Payslips Published"
@@ -634,11 +735,16 @@ export function buildCashierTimeline(params: {
 
 export function buildPayslipTimeline(params: {
   reference?: string
+  payrollReference?: string
+  payrollType?: string
   releasedAt?: string
   period?: string
 }): PayrollTimelineData {
   return buildTimelineFromStageIndex(11, {
     reference: params.reference,
+    payrollReference: params.payrollReference ?? params.reference,
+    payrollType: params.payrollType,
+    period: params.period,
     completedAll: true,
     overrides: {
       "cashier-release": {
@@ -695,61 +801,6 @@ export function buildRoleOverviewTimeline(role: string): PayrollTimelineData {
   }
 }
 
-const ROLE_GUIDE: Record<string, { action: string; nextRole: string }> = {
-  Employee: {
-    action:
-      "Open My Submissions → click New Submission → upload your DTR/FSR and Submit. After Cashier releases payroll, view your payslip in My Payslips.",
-    nextRole: "Immediate Supervisor (Alex Rivera)",
-  },
-  "Immediate Supervisor": {
-    action:
-      "Open Pending Submissions → click Review on a submitted employee record → go to Supervisor Decision → click Validate Submission.",
-    nextRole: "HR Office (Ana Villanueva)",
-  },
-  "HR Office": {
-    action:
-      "1) Open Document Verification → click Verify on validated submissions. 2) Open Transmittals → select verified records → Issue Transmittal to Accounting.",
-    nextRole: "Accounting (Jose Dela Cruz)",
-  },
-  Accounting: {
-    action:
-      "First pass (Stage 5): Open Payroll Management → Create Payroll Draft → Generate Draft → Mark for Approval. Second pass (Stage 9, after Budget): Open Disbursement Vouchers → Mark as Checked → Forward to Accountant.",
-    nextRole:
-      "Cost Center Signatory (Elena Torres) after Payroll, or Accountant after DV",
-  },
-  "Cost Center Signatory": {
-    action:
-      "Open Pending Approvals → open the pending Payroll (Stage 6) or ORAS/BURAS (Stage 8) → review details → click Approve.",
-    nextRole:
-      "Budget Office (Marco Lim) after Payroll, or Accounting (Jose Dela Cruz) after ORAS/BURAS",
-  },
-  "Budget Office": {
-    action:
-      "Open Approved Payrolls → click Prepare ORAS/BURAS → review the pre-filled amount & particulars → Forward for Cost Center Approval.",
-    nextRole: "Cost Center Signatory (Elena Torres)",
-  },
-  Accountant: {
-    action:
-      "Open DV Review → select the forwarded Disbursement Voucher → review journal & supporting documents → click Approve DV.",
-    nextRole: "Office of the Chancellor (Teresa Navarro)",
-  },
-  "Office of the Chancellor": {
-    action:
-      "Open DV Review → select the Accountant-approved DV → click Approve DV to generate the release bundle for the Cashier.",
-    nextRole: "Cashier (Carlo Aquino)",
-  },
-  Cashier: {
-    action:
-      "Open Payroll Release → select the Ready for Release payroll → check the release acknowledgments → click Mark as Released to publish Employee Payslips.",
-    nextRole: "Employee (Maria Santos · My Payslips)",
-  },
-  "System Administrator": {
-    action:
-      "Manage system accounts in User Management, configure payroll document rules in Payroll Configuration, and review activity in Audit Logs.",
-    nextRole: "All Operational Roles (Stages 1–12)",
-  },
-}
-
 function formatShortTime(value?: string) {
   if (!value) return undefined
   const parsed = new Date(value)
@@ -763,9 +814,21 @@ function formatShortTime(value?: string) {
   })
 }
 
+function formatPayrollTimelineTitle(data: PayrollTimelineData): string {
+  if (data.title) return data.title
+  const period = data.period?.trim()
+  const payrollType = data.payrollType?.trim()
+  if (period && payrollType) return `${period} ${payrollType} Timeline`
+  if (payrollType) return `${payrollType} Timeline`
+  if (period) return `${period} Payroll Timeline`
+  if (data.payrollReference || data.reference) {
+    return `${data.payrollReference ?? data.reference} Payroll Timeline`
+  }
+  return "Payroll Progress Timeline"
+}
+
 export function PayrollTimeline({
   data,
-  variant = "compact",
   highlightRole,
   className,
 }: {
@@ -774,13 +837,16 @@ export function PayrollTimeline({
   highlightRole?: string
   className?: string
 }) {
-  const [expanded, setExpanded] = useState(variant === "detailed")
+  const [expanded, setExpanded] = useState(false)
   const completedCount = data.stages.filter((s) => s.state === "completed").length
   const returnedStage = data.stages.find((s) => s.state === "returned")
   const currentStage =
     returnedStage ??
     data.stages.find((s) => s.state === "current") ??
     data.stages[data.stages.length - 1]
+  const progressPct = Math.round(
+    (completedCount / Math.max(1, data.stages.length)) * 100,
+  )
 
   const isRoleStage = (owner: string, id: PayrollStageId) => {
     if (!highlightRole) return false
@@ -791,34 +857,42 @@ export function PayrollTimeline({
     return false
   }
 
+  const resolvedTitle = formatPayrollTimelineTitle(data)
+  const additionalMeta = [
+    data.reference ? { label: "Reference", value: data.reference } : null,
+    data.payrollReference && data.payrollReference !== data.reference
+      ? { label: "Payroll", value: data.payrollReference }
+      : null,
+    data.fund ? { label: "Fund", value: data.fund } : null,
+    data.subjectLabel ? { label: "Employee", value: data.subjectLabel } : null,
+    { label: "Next Handoff", value: data.nextHandoff },
+  ].filter(Boolean) as { label: string; value: string }[]
+
   return (
     <section
-      aria-label={data.title ?? "End-to-End Payroll Process Timeline"}
+      aria-label={resolvedTitle}
       className={clsx(
-        "elevate rounded-card bg-surface p-4 sm:p-5 grid gap-4",
+        "elevate rounded-card bg-surface border-l-4 p-4 sm:p-5 grid gap-3",
+        returnedStage
+          ? "border-l-danger"
+          : completedCount === data.stages.length
+            ? "border-l-success"
+            : "border-l-primary",
         className,
       )}
     >
+      {/* Important summary header (always shown) */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm sm:text-base font-semibold text-text">
-              {data.title ?? "End-to-End Payroll Process Timeline"}
-            </h2>
-            {data.reference && (
-              <span className="rounded-full bg-canvas border border-border px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums">
-                {data.reference}
-              </span>
-            )}
-          </div>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm sm:text-base font-semibold text-text">
+            {resolvedTitle}
+          </h2>
           <p className="mt-1 text-xs sm:text-sm text-text-muted">
             <span className="font-medium text-text">
               Stage {currentStage.step} of {data.stages.length}
             </span>{" "}
-            · Currently with:{" "}
-            <span className="font-medium text-text">{data.currentHolder}</span>{" "}
-            · Next:{" "}
-            <span className="font-medium text-text">{data.nextHandoff}</span>
+            · {currentStage.label} · Currently with:{" "}
+            <span className="font-medium text-text">{data.currentHolder}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -835,97 +909,47 @@ export function PayrollTimeline({
               {completedCount}/{data.stages.length} Completed
             </StatusBadge>
           )}
-          {variant === "compact" && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="text-xs font-semibold text-primary hover:underline underline-offset-4 px-2 py-1 rounded-control cursor-pointer"
-            >
-              {expanded ? "Hide step details" : "View all 12 steps"}
-            </button>
-          )}
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-control border border-border bg-canvas px-2.5 py-1 text-xs font-semibold text-text transition-colors hover:bg-info-soft hover:text-primary cursor-pointer"
+          >
+            {expanded ? "Hide Details" : "Show Details"}
+            <Icon
+              name="chevronDown"
+              size={14}
+              className={clsx(
+                "transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
+          </button>
         </div>
       </div>
 
-      {/* Horizontal 12-stage progress rail */}
-      <div className="overflow-x-auto pb-1">
-        <ol className="grid grid-cols-12 min-w-[740px] gap-1.5">
-          {data.stages.map((stage, idx) => {
-            const mine = isRoleStage(stage.owner, stage.id)
-            const barClass =
-              stage.state === "completed"
+      {/* Slim progress indicator */}
+      <div
+        className="h-2 w-full overflow-hidden rounded-full bg-canvas border border-border/60"
+        role="progressbar"
+        aria-valuenow={completedCount}
+        aria-valuemin={0}
+        aria-valuemax={data.stages.length}
+        aria-label={`${completedCount} of ${data.stages.length} stages completed`}
+      >
+        <div
+          className={clsx(
+            "h-full rounded-full transition-all duration-300",
+            returnedStage
+              ? "bg-danger"
+              : completedCount === data.stages.length
                 ? "bg-success"
-                : stage.state === "returned"
-                  ? "bg-danger"
-                  : stage.state === "current"
-                    ? "bg-primary"
-                    : "bg-border"
-            const dotClass =
-              stage.state === "completed"
-                ? "bg-success text-white border-success"
-                : stage.state === "returned"
-                  ? "bg-danger text-white border-danger"
-                  : stage.state === "current"
-                    ? "bg-accent text-on-accent border-primary ring-2 ring-primary/25"
-                    : "bg-canvas text-text-muted border-border-strong"
-
-            return (
-              <li
-                key={stage.id}
-                className="flex flex-col items-center text-center min-w-0"
-              >
-                <div className="w-full flex items-center">
-                  <div
-                    className={clsx(
-                      "h-0.5 flex-1",
-                      idx === 0 ? "opacity-0" : barClass,
-                    )}
-                  />
-                  <span
-                    className={clsx(
-                      "size-6 rounded-full border text-[0.6875rem] font-bold grid place-items-center shrink-0 tabular-nums",
-                      dotClass,
-                    )}
-                    title={`${stage.step}. ${stage.label} (${stage.owner})`}
-                  >
-                    {stage.state === "completed" ? (
-                      <Icon name="check" size={12} />
-                    ) : stage.state === "returned" ? (
-                      <Icon name="alert" size={12} />
-                    ) : (
-                      stage.step
-                    )}
-                  </span>
-                  <div
-                    className={clsx(
-                      "h-0.5 flex-1",
-                      idx === data.stages.length - 1 ? "opacity-0" : barClass,
-                    )}
-                  />
-                </div>
-                <p
-                  className={clsx(
-                    "mt-1.5 text-[0.6875rem] leading-tight truncate w-full px-0.5",
-                    stage.state === "current" || stage.state === "returned"
-                      ? "font-semibold text-text"
-                      : stage.state === "completed"
-                        ? "font-medium text-text"
-                        : "text-text-muted",
-                  )}
-                  title={`${stage.label} — ${stage.owner}`}
-                >
-                  {stage.shortLabel}
-                </p>
-                <p
-                  className="text-[0.625rem] text-text-muted truncate w-full px-0.5"
-                  title={stage.owner}
-                >
-                  {mine ? "Your step" : stage.owner.replace("Office of the ", "")}
-                </p>
-              </li>
-            )
-          })}
-        </ol>
+                : "bg-primary",
+          )}
+          style={{
+            width: `${Math.max(progressPct, completedCount === 0 ? 6 : progressPct)}%`,
+          }}
+        />
       </div>
 
       {data.returnedReason && returnedStage && (
@@ -935,99 +959,330 @@ export function PayrollTimeline({
         </div>
       )}
 
-      {highlightRole && ROLE_GUIDE[highlightRole] && (
-        <div className="rounded-control bg-info-soft/70 border border-primary/20 px-3.5 py-2.5 text-xs leading-relaxed text-text flex flex-wrap items-center justify-between gap-2">
-          <p className="min-w-0 flex-1">
-            <span className="font-semibold text-primary">What to do here:</span>{" "}
-            {ROLE_GUIDE[highlightRole].action}
-          </p>
-          <span className="shrink-0 rounded-full bg-surface border border-border px-2.5 py-0.5 text-[0.6875rem] font-medium text-text-muted">
-            Next: {ROLE_GUIDE[highlightRole].nextRole}
-          </span>
+      {/* Expandable additional details */}
+      {expanded && (
+        <div className="grid gap-4 border-t border-border pt-4">
+          {additionalMeta.length > 0 && (
+            <dl className="flex flex-wrap gap-x-5 gap-y-2 rounded-control bg-canvas/70 px-3.5 py-2.5 text-xs">
+              {additionalMeta.map((item) => (
+                <div key={item.label} className="flex items-center gap-1.5">
+                  <dt className="text-text-muted">{item.label}:</dt>
+                  <dd className="font-semibold text-text tabular-nums">
+                    {item.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          {/* Horizontal 12-stage progress rail */}
+          <div className="overflow-x-auto pb-1">
+            <ol className="grid grid-cols-12 min-w-[740px] gap-1.5">
+              {data.stages.map((stage, idx) => {
+                const mine = isRoleStage(stage.owner, stage.id)
+                const barClass =
+                  stage.state === "completed"
+                    ? "bg-success"
+                    : stage.state === "returned"
+                      ? "bg-danger"
+                      : stage.state === "current"
+                        ? "bg-primary"
+                        : "bg-border"
+                const dotClass =
+                  stage.state === "completed"
+                    ? "bg-success text-white border-success"
+                    : stage.state === "returned"
+                      ? "bg-danger text-white border-danger"
+                      : stage.state === "current"
+                        ? "bg-accent text-on-accent border-primary ring-2 ring-primary/25"
+                        : "bg-canvas text-text-muted border-border-strong"
+
+                return (
+                  <li
+                    key={stage.id}
+                    className="flex flex-col items-center text-center min-w-0"
+                  >
+                    <div className="w-full flex items-center">
+                      <div
+                        className={clsx(
+                          "h-0.5 flex-1",
+                          idx === 0 ? "opacity-0" : barClass,
+                        )}
+                      />
+                      <span
+                        className={clsx(
+                          "size-6 rounded-full border text-[0.6875rem] font-bold grid place-items-center shrink-0 tabular-nums",
+                          dotClass,
+                        )}
+                        title={`${stage.step}. ${stage.label} (${stage.owner})`}
+                      >
+                        {stage.state === "completed" ? (
+                          <Icon name="check" size={12} />
+                        ) : stage.state === "returned" ? (
+                          <Icon name="alert" size={12} />
+                        ) : (
+                          stage.step
+                        )}
+                      </span>
+                      <div
+                        className={clsx(
+                          "h-0.5 flex-1",
+                          idx === data.stages.length - 1 ? "opacity-0" : barClass,
+                        )}
+                      />
+                    </div>
+                    <p
+                      className={clsx(
+                        "mt-1.5 text-[0.6875rem] leading-tight truncate w-full px-0.5",
+                        stage.state === "current" || stage.state === "returned"
+                          ? "font-semibold text-text"
+                          : stage.state === "completed"
+                            ? "font-medium text-text"
+                            : "text-text-muted",
+                      )}
+                      title={`${stage.label} — ${stage.owner}`}
+                    >
+                      {stage.shortLabel}
+                    </p>
+                    <p
+                      className="text-[0.625rem] text-text-muted truncate w-full px-0.5"
+                      title={stage.owner}
+                    >
+                      {mine ? "Your step" : stage.owner.replace("Office of the ", "")}
+                    </p>
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+
+          {/* Detailed 12-stage breakdown */}
+          <ol className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 pt-2 border-t border-border">
+            {data.stages.map((stage) => {
+              const mine = isRoleStage(stage.owner, stage.id)
+              const tone: "success" | "danger" | "info" | "warning" =
+                stage.state === "completed"
+                  ? "success"
+                  : stage.state === "returned"
+                    ? "danger"
+                    : stage.state === "current"
+                      ? "info"
+                      : "warning"
+              const stateLabel =
+                stage.state === "completed"
+                  ? "Completed"
+                  : stage.state === "returned"
+                    ? "Returned"
+                    : stage.state === "current"
+                      ? "In Progress"
+                      : "Upcoming"
+
+              return (
+                <li
+                  key={stage.id}
+                  className={clsx(
+                    "rounded-control border p-3 text-left flex flex-col gap-1.5",
+                    stage.state === "current"
+                      ? "border-primary/40 bg-info-soft/40"
+                      : stage.state === "returned"
+                        ? "border-danger/40 bg-danger-soft/40"
+                        : stage.state === "completed"
+                          ? "border-success/25 bg-success-soft/25"
+                          : "border-border bg-canvas/60",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-text">
+                        {stage.step}. {stage.label}
+                      </p>
+                      <p className="text-[0.7rem] text-text-muted">
+                        Owner: <span className="font-medium text-text">{stage.owner}</span>
+                        {mine && (
+                          <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[0.625rem] font-semibold text-on-accent">
+                            Your role
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <StatusBadge
+                      tone={tone}
+                      icon={
+                        stage.state === "completed"
+                          ? "check"
+                          : stage.state === "returned"
+                            ? "alert"
+                            : "clock"
+                      }
+                    >
+                      {stateLabel}
+                    </StatusBadge>
+                  </div>
+                  <p className="text-xs text-text-muted leading-relaxed">
+                    {stage.note ?? stage.description}
+                  </p>
+                  <div className="mt-auto pt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[0.6875rem] text-text-muted">
+                    <span>Next → {stage.handoffTo}</span>
+                    {(stage.actor || stage.timestamp) && (
+                      <span className="tabular-nums">
+                        {[stage.actor, formatShortTime(stage.timestamp)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
         </div>
       )}
-
-      {/* Detailed 12-stage breakdown */}
-      {expanded && (
-        <ol className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 pt-2 border-t border-border">
-          {data.stages.map((stage) => {
-            const mine = isRoleStage(stage.owner, stage.id)
-            const tone: "success" | "danger" | "info" | "warning" =
-              stage.state === "completed"
-                ? "success"
-                : stage.state === "returned"
-                  ? "danger"
-                  : stage.state === "current"
-                    ? "info"
-                    : "warning"
-            const stateLabel =
-              stage.state === "completed"
-                ? "Completed"
-                : stage.state === "returned"
-                  ? "Returned"
-                  : stage.state === "current"
-                    ? "In Progress"
-                    : "Upcoming"
-
-            return (
-              <li
-                key={stage.id}
-                className={clsx(
-                  "rounded-control border p-3 text-left flex flex-col gap-1.5",
-                  stage.state === "current"
-                    ? "border-primary/40 bg-info-soft/40"
-                    : stage.state === "returned"
-                      ? "border-danger/40 bg-danger-soft/40"
-                      : stage.state === "completed"
-                        ? "border-success/25 bg-success-soft/25"
-                        : "border-border bg-canvas/60",
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-text">
-                      {stage.step}. {stage.label}
-                    </p>
-                    <p className="text-[0.7rem] text-text-muted">
-                      Owner: <span className="font-medium text-text">{stage.owner}</span>
-                      {mine && (
-                        <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[0.625rem] font-semibold text-on-accent">
-                          Your role
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <StatusBadge
-                    tone={tone}
-                    icon={
-                      stage.state === "completed"
-                        ? "check"
-                        : stage.state === "returned"
-                          ? "alert"
-                          : "clock"
-                    }
-                  >
-                    {stateLabel}
-                  </StatusBadge>
-                </div>
-                <p className="text-xs text-text-muted leading-relaxed">
-                  {stage.note ?? stage.description}
-                </p>
-                <div className="mt-auto pt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[0.6875rem] text-text-muted">
-                  <span>Next → {stage.handoffTo}</span>
-                  {(stage.actor || stage.timestamp) && (
-                    <span className="tabular-nums">
-                      {[stage.actor, formatShortTime(stage.timestamp)]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
-                </div>
-              </li>
-            )
-          })}
-        </ol>
-      )}
     </section>
+  )
+}
+
+export function buildBackendPayrollTimeline(
+  record: BackendPayrollRecord,
+): PayrollTimelineData {
+  const payRef = `PAY-DB-${record.id}`
+  const wf = (record.workflow ?? (record.breakdown as any)?.workflow ?? {}) as Record<string, any>
+  const draftMeta = ((record.breakdown as any)?.draftMeta ?? {}) as Record<string, any>
+  const payrollType =
+    record.payrollTypeName ||
+    draftMeta.payrollTypeName ||
+    record.department ||
+    "Payroll Batch"
+  const fund = record.fundSource || draftMeta.fundSource || "F01"
+  const releaseStatus =
+    record.status === "Disbursed" ||
+    wf.stage === "RELEASED" ||
+    wf.cashierRelease
+      ? "Released"
+      : wf.dv?.downstreamBundle?.state === "Ready for Cashier"
+        ? "Ready for Release"
+        : undefined
+  const dvStage = wf.dv?.stage
+  const budgetStage = wf.budgetDoc?.stage
+  const draftStage =
+    record.status === "Approved" ||
+    record.status === "Disbursed" ||
+    wf.costCenterPayroll?.state === "Approved"
+      ? "Completed"
+      : String(record.status) === "Returned" ||
+          record.stage === "Returned" ||
+          wf.costCenterPayroll?.state === "Returned"
+        ? "Returned"
+        : record.status === "Pending" || record.stage === "For Approval"
+          ? "For Approval"
+          : record.stage || draftMeta.stage || "Draft"
+  const returnRemarks =
+    wf.dv?.returnInfo?.remarks ||
+    wf.budgetDoc?.returnInfo?.remarks ||
+    wf.costCenterPayroll?.remarks
+
+  return buildPayrollTimeline({
+    reference: payRef,
+    payrollReference: payRef,
+    payrollType,
+    period: record.period,
+    fund,
+    draftStage,
+    budgetStage,
+    dvStage,
+    releaseStatus,
+    createdAt: record.createdAt,
+    createdBy: draftMeta.createdBy || "Accounting Office",
+    updatedAt: record.updatedAt,
+    returnRemarks,
+  })
+}
+
+export function PayrollTimelineTracker({
+  items,
+  highlightRole,
+  variant = "compact",
+  className,
+  single = false,
+  initialVisible = 5,
+  emptyTitle = "No active payrolls yet",
+  emptyDescription = "Each payroll linked to your account appears here as its own timeline once created or routed to you.",
+}: {
+  items: TrackablePayrollItem[]
+  highlightRole?: string
+  variant?: "compact" | "detailed"
+  className?: string
+  selectorLabel?: string
+  single?: boolean
+  initialVisible?: number
+  emptyTitle?: string
+  emptyDescription?: string
+}) {
+  const [showAll, setShowAll] = useState(false)
+
+  if (items.length === 0) {
+    return (
+      <section
+        aria-label={emptyTitle}
+        className={clsx(
+          "elevate rounded-card bg-surface border-l-4 border-l-gold p-4 sm:p-5 grid gap-2",
+          className,
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-semibold text-text">
+            {emptyTitle}
+          </h2>
+          <StatusBadge tone="info" icon="clock">
+            0 Active
+          </StatusBadge>
+        </div>
+        <p className="text-xs sm:text-sm text-text-muted">
+          {emptyDescription}
+        </p>
+      </section>
+    )
+  }
+
+  const scopedItems = single ? items.slice(0, 1) : items
+  if (scopedItems.length === 1) {
+    return (
+      <PayrollTimeline
+        data={scopedItems[0].data}
+        variant={variant}
+        highlightRole={highlightRole}
+        className={className}
+      />
+    )
+  }
+
+  const visibleItems = showAll
+    ? scopedItems
+    : scopedItems.slice(0, initialVisible)
+  const hiddenCount = scopedItems.length - visibleItems.length
+
+  return (
+    <div className={clsx("grid gap-3", className)}>
+      {visibleItems.map((item) => (
+        <PayrollTimeline
+          key={item.id}
+          data={item.data}
+          variant={variant}
+          highlightRole={highlightRole}
+        />
+      ))}
+      {scopedItems.length > initialVisible && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-control border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold text-text shadow-xs transition-colors hover:bg-info-soft hover:text-primary cursor-pointer"
+          >
+            {showAll
+              ? "Show fewer payroll timelines"
+              : `Show ${hiddenCount} more payroll ${hiddenCount === 1 ? "timeline" : "timelines"}`}
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

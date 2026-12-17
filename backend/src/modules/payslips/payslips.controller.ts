@@ -16,7 +16,9 @@ export const payslipsController = {
 
       // Strict enforcement: Employees can ONLY view their own released payslips
       if (isEmployeeOnly && req.user) {
-        targetEmployeeId = req.user.accountId || String(req.user.employeeId) || req.user.username
+        targetEmployeeId = req.user.employeeId
+          ? String(req.user.employeeId)
+          : req.user.username
       }
 
       const records = await payslipsService.findAll({

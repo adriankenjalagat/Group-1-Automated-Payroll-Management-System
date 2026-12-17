@@ -1,5 +1,48 @@
 import { pool } from '../../config/db'
 import { auditService } from '../audit/audit.service'
+import { notifyRoleUsers } from '../approvals/approvals.service'
+import type { AuthPayload } from '../../middleware/auth'
+
+async function getStatusId(client: any, category: string, code: string): Promise<number> {
+  const res = await client.query(
+    `SELECT id FROM statuses WHERE category = $1 AND code = $2 LIMIT 1`,
+    [category, code],
+  )
+  if (res.rows.length > 0) return Number(res.rows[0].id)
+  const fallback = await client.query(
+    `SELECT id FROM statuses WHERE category = $1 ORDER BY id ASC LIMIT 1`,
+    [category],
+  )
+  return Number(fallback.rows[0].id)
+}
+
+async function ensureWorkflowStep(
+  client: any,
+  documentType: 'PAYROLL' | 'ORAS' | 'BURAS' | 'DV',
+  stepOrder: number,
+  role: string,
+  useCostCenter: boolean,
+  stepName: string,
+): Promise<number> {
+  const existing = await client.query(
+    `SELECT id FROM workflows WHERE document_type = $1 AND step_order = $2 LIMIT 1`,
+    [documentType, stepOrder],
+  )
+  if (existing.rows.length > 0) return Number(existing.rows[0].id)
+  const inserted = await client.query(
+    `INSERT INTO workflows (name, document_type, step_order, role, use_cost_center_signatory, step_name)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (document_type, step_order) DO NOTHING
+     RETURNING id`,
+    [`${documentType} Approval Workflow`, documentType, stepOrder, role, useCostCenter, stepName],
+  )
+  if (inserted.rows.length > 0) return Number(inserted.rows[0].id)
+  const refetch = await client.query(
+    `SELECT id FROM workflows WHERE document_type = $1 AND step_order = $2 LIMIT 1`,
+    [documentType, stepOrder],
+  )
+  return Number(refetch.rows[0].id)
+}
 
 export interface JournalLine {
   id: string
@@ -363,10 +406,446 @@ export const disbursementService = {
     }
   },
 
+  async saveBudgetDocument(
+    payrollId: number,
+    payload: {
+      action?: 'DRAFT' | 'FORWARD'
+      document?: Record<string, any>
+      reference?: string
+      type?: 'ORAS' | 'BURAS'
+      amount?: number
+      particulars?: string
+      notes?: string
+      supportReferences?: string[]
+    },
+    actorUser: AuthPayload,
+    ip?: string | null,
+  ): Promise<{ obligationSlipId: number; document: Record<string, any>; workflow: Record<string, any> }> {
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+
+      const pRes = await client.query(
+        `SELECT p.*, f.code AS fund_code, slt.code AS slip_type_code, cc.name AS cost_center_name, o.name AS office_name
+         FROM payrolls p
+         JOIN funds f ON f.id = p.fund_id
+         JOIN slip_types slt ON slt.id = f.slip_type_id
+         JOIN cost_centers cc ON cc.id = p.cost_center_id
+         JOIN offices o ON o.id = p.office_id
+         WHERE p.id = $1
+         FOR UPDATE OF p`,
+        [payrollId],
+      )
+      if (pRes.rows.length === 0) {
+        const err = new Error(`Payroll record #${payrollId} not found.`)
+        ;(err as any).statusCode = 404
+        throw err
+      }
+      const p = pRes.rows[0]
+      const breakdown = p.breakdown && typeof p.breakdown === 'object' ? { ...p.breakdown } : {}
+      const draftMeta = breakdown.draftMeta && typeof breakdown.draftMeta === 'object' ? breakdown.draftMeta : {}
+      const workflow = breakdown.workflow && typeof breakdown.workflow === 'object' ? { ...breakdown.workflow } : {}
+
+      const incomingDoc = payload.document && typeof payload.document === 'object' ? payload.document : {}
+      const now = new Date().toISOString()
+      const year = new Date().getFullYear()
+      const padId = String(payrollId).padStart(4, '0')
+      const payRef = `PAY-DB-${payrollId}`
+      const fundCode = incomingDoc.fund || draftMeta.fundSource || p.fund_code || 'F01'
+      const docType: 'ORAS' | 'BURAS' =
+        incomingDoc.type === 'BURAS' || payload.type === 'BURAS' || (fundCode !== 'F01' && p.slip_type_code === 'BURAS')
+          ? 'BURAS'
+          : 'ORAS'
+      const action = payload.action === 'DRAFT' ? 'DRAFT' : 'FORWARD'
+      const slipNo =
+        String(incomingDoc.reference || payload.reference || `${docType}-${year}-${padId}`).trim()
+      const amount = Math.round((Number(incomingDoc.amount ?? payload.amount ?? p.net_pay) || 0) * 100) / 100
+      const particulars =
+        String(
+          incomingDoc.particulars ||
+            payload.particulars ||
+            `${docType} for ${draftMeta.payrollTypeName || p.employment_type} (${p.period_label})`,
+        ).trim()
+
+      const schedSt = await getStatusId(client, 'DISBURSEMENT', 'SCHEDULED')
+
+      // Check if obligation_slip already exists for this payroll_id
+      const existingSlip = await client.query(
+        `SELECT * FROM obligation_slips WHERE payroll_id = $1 ORDER BY id DESC LIMIT 1`,
+        [payrollId],
+      )
+      let slipId: number
+      if (existingSlip.rows.length > 0) {
+        const upd = await client.query(
+          `UPDATE obligation_slips
+           SET slip_no = $1, amount = $2, status_id = $3
+           WHERE id = $4
+           RETURNING id`,
+          [slipNo, amount, schedSt, existingSlip.rows[0].id],
+        )
+        slipId = Number(upd.rows[0].id)
+      } else {
+        const ins = await client.query(
+          `INSERT INTO obligation_slips (payroll_id, slip_no, amount, status_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (slip_no) DO UPDATE SET amount = EXCLUDED.amount, status_id = EXCLUDED.status_id
+           RETURNING id`,
+          [payrollId, slipNo, amount, schedSt],
+        )
+        slipId = Number(ins.rows[0].id)
+      }
+
+      const prevDoc = workflow.budgetDoc && typeof workflow.budgetDoc === 'object' ? workflow.budgetDoc : {}
+      const revision = Number(incomingDoc.revision) || Number(prevDoc.revision) || 1
+      const ccName = workflow.costCenterPayroll?.costCenterName || p.cost_center_name || p.office_name || 'Assigned Cost Center'
+      const ccId = workflow.costCenterPayroll?.costCenterId || 'DEMO-CC-ALPHA'
+      const routingInstanceId =
+        action === 'FORWARD'
+          ? incomingDoc.routingInstanceId || `BUD-ROUTE-${payrollId}-R${revision}-${Date.now()}`
+          : incomingDoc.routingInstanceId || prevDoc.routingInstanceId
+
+      const savedDoc: Record<string, any> = {
+        ...prevDoc,
+        ...incomingDoc,
+        id: incomingDoc.id || prevDoc.id || `BUD-DOC-${payrollId}`,
+        obligationSlipId: slipId,
+        reference: slipNo,
+        type: docType,
+        payrollId: payRef,
+        payrollReference: payRef,
+        sourceSnapshotVersion: incomingDoc.sourceSnapshotVersion || prevDoc.sourceSnapshotVersion || 'v1',
+        fund: fundCode,
+        amount,
+        particulars,
+        notes: incomingDoc.notes ?? payload.notes ?? prevDoc.notes ?? '',
+        supportReferences:
+          Array.isArray(incomingDoc.supportReferences) && incomingDoc.supportReferences.length > 0
+            ? incomingDoc.supportReferences
+            : payload.supportReferences || prevDoc.supportReferences || [`${payRef}-v1`],
+        preparedBy: incomingDoc.preparedBy || prevDoc.preparedBy || actorUser.name,
+        createdAt: incomingDoc.createdAt || prevDoc.createdAt || now,
+        updatedAt: now,
+        revision,
+        stage: action === 'FORWARD' ? 'Awaiting Cost Center Approval' : 'Draft',
+        currentHolder: action === 'FORWARD' ? ccName : 'Budget Office',
+        requiredCostCenterIds:
+          Array.isArray(incomingDoc.requiredCostCenterIds) && incomingDoc.requiredCostCenterIds.length > 0
+            ? incomingDoc.requiredCostCenterIds
+            : [ccId],
+        routingInstanceId,
+        revisions:
+          Array.isArray(incomingDoc.revisions) && incomingDoc.revisions.length > 0
+            ? incomingDoc.revisions
+            : [
+                ...(Array.isArray(prevDoc.revisions) ? prevDoc.revisions : []),
+                {
+                  id: `BUD-DOC-${payrollId}-R${revision}`,
+                  revision,
+                  amount,
+                  particulars,
+                  notes: incomingDoc.notes ?? payload.notes ?? '',
+                  updatedBy: actorUser.name,
+                  updatedAt: now,
+                },
+              ],
+        events:
+          Array.isArray(incomingDoc.events) && incomingDoc.events.length > 0
+            ? incomingDoc.events
+            : [
+                ...(Array.isArray(prevDoc.events) ? prevDoc.events : []),
+                {
+                  id: `BUD-DOC-${payrollId}-${action}-${Date.now()}`,
+                  action:
+                    action === 'FORWARD'
+                      ? 'Budget document marked for approval'
+                      : 'Budget document draft saved',
+                  actor: actorUser.name,
+                  office: 'Budget Office',
+                  recordedAt: now,
+                  revision,
+                },
+              ],
+        demo: true,
+      }
+
+      if (action === 'FORWARD') {
+        await ensureWorkflowStep(
+          client,
+          docType,
+          1,
+          'Cost Center Signatory',
+          true,
+          `Cost Center ${docType} Approval`,
+        )
+
+        const pendSt = await getStatusId(client, 'APPROVAL', 'PENDING')
+        const existingReq = await client.query(
+          `SELECT id FROM approval_requests
+           WHERE document_type = $1 AND entity_type = 'OBLIGATION_SLIP' AND entity_id = $2
+           ORDER BY id DESC LIMIT 1`,
+          [docType, slipId],
+        )
+        if (existingReq.rows.length > 0) {
+          await client.query(
+            `UPDATE approval_requests
+             SET current_step = 1, status_id = $1, requested_by = $2
+             WHERE id = $3`,
+            [pendSt, actorUser.id, existingReq.rows[0].id],
+          )
+        } else {
+          await client.query(
+            `INSERT INTO approval_requests (document_type, entity_type, entity_id, current_step, status_id, requested_by)
+             VALUES ($1, 'OBLIGATION_SLIP', $2, 1, $3, $4)`,
+            [docType, slipId, pendSt, actorUser.id],
+          )
+        }
+
+        // Clear any previous return state on costCenterBudget so Stage 8 sees Pending cleanly
+        workflow.stage = 'AWAITING_CC_BUDGET_APPROVAL'
+        workflow.costCenterBudget = {
+          ...(workflow.costCenterBudget || {}),
+          state: 'Pending',
+          routingInstanceId,
+        }
+
+        await notifyRoleUsers(
+          client,
+          'Cost Center Signatory',
+          `New ${docType} Approval Request`,
+          `${docType} ${slipNo} (${p.period_label}) prepared by Budget Office (${actorUser.name}) is awaiting Cost Center approval.`,
+          'OBLIGATION_SLIP',
+          slipId,
+        )
+      } else {
+        workflow.stage = 'BUDGET_DRAFT'
+      }
+
+      workflow.budgetDoc = savedDoc
+      breakdown.workflow = workflow
+
+      await client.query(
+        `UPDATE payrolls SET breakdown = $1::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+        [JSON.stringify(breakdown), payrollId],
+      )
+
+      await auditService.logAction(
+        actorUser.id,
+        `Stage 7 (${action}): ${docType} ${slipNo} saved for ${payRef}`,
+        { payrollId, slipId, docType, slipNo, amount, action },
+        ip || null,
+        'OBLIGATION_SLIP',
+        slipId,
+      )
+
+      await client.query('COMMIT')
+      return { obligationSlipId: slipId, document: savedDoc, workflow }
+    } catch (err) {
+      await client.query('ROLLBACK')
+      throw err
+    } finally {
+      client.release()
+    }
+  },
+
+  async updateDvWorkflow(
+    payrollId: number,
+    payload: {
+      action: 'CHECK' | 'FORWARD_ACCOUNTANT'
+      activeRoutingInstance?: string
+      remarks?: string
+    },
+    actorUser: AuthPayload,
+    ip?: string | null,
+  ): Promise<{ dvId: number; dvNo: string; workflow: Record<string, any> }> {
+    const action = payload.action
+    if (!action || !['CHECK', 'FORWARD_ACCOUNTANT'].includes(action)) {
+      const err = new Error("DV action must be 'CHECK' or 'FORWARD_ACCOUNTANT'.")
+      ;(err as any).statusCode = 400
+      throw err
+    }
+
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+
+      const pRes = await client.query(
+        `SELECT p.*, f.code AS fund_code
+         FROM payrolls p
+         JOIN funds f ON f.id = p.fund_id
+         WHERE p.id = $1
+         FOR UPDATE OF p`,
+        [payrollId],
+      )
+      if (pRes.rows.length === 0) {
+        const err = new Error(`Payroll record #${payrollId} not found.`)
+        ;(err as any).statusCode = 404
+        throw err
+      }
+      const p = pRes.rows[0]
+      const breakdown = p.breakdown && typeof p.breakdown === 'object' ? { ...p.breakdown } : {}
+      const workflow = breakdown.workflow && typeof breakdown.workflow === 'object' ? { ...breakdown.workflow } : {}
+      const now = new Date().toISOString()
+      const year = new Date().getFullYear()
+      const padId = String(payrollId).padStart(4, '0')
+      const payRef = `PAY-DB-${payrollId}`
+      const netPay = Math.round((parseFloat(p.net_pay) || 0) * 100) / 100
+
+      // Ensure obligation_slip + disbursement_voucher exist
+      let slipRes = await client.query(
+        `SELECT * FROM obligation_slips WHERE payroll_id = $1 ORDER BY id DESC LIMIT 1`,
+        [payrollId],
+      )
+      const schedSt = await getStatusId(client, 'DISBURSEMENT', 'SCHEDULED')
+      let slip = slipRes.rows[0]
+      if (!slip) {
+        const slipNo = workflow.budgetDoc?.reference || `ORAS-${year}-${padId}`
+        const ins = await client.query(
+          `INSERT INTO obligation_slips (payroll_id, slip_no, amount, status_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (slip_no) DO UPDATE SET amount = EXCLUDED.amount
+           RETURNING *`,
+          [payrollId, slipNo, netPay, schedSt],
+        )
+        slip = ins.rows[0]
+      }
+
+      let dvRes = await client.query(
+        `SELECT * FROM disbursement_vouchers WHERE obligation_slip_id = $1 ORDER BY id DESC LIMIT 1`,
+        [slip.id],
+      )
+      let dvRow = dvRes.rows[0]
+      if (!dvRow) {
+        const dvNo = workflow.dv?.id || `DV-${year}-${padId}`
+        const ins = await client.query(
+          `INSERT INTO disbursement_vouchers (obligation_slip_id, dv_no, amount, dv_date, status_id)
+           VALUES ($1, $2, $3, CURRENT_DATE, $4)
+           ON CONFLICT (obligation_slip_id) DO UPDATE SET amount = EXCLUDED.amount
+           RETURNING *`,
+          [slip.id, dvNo, netPay, schedSt],
+        )
+        dvRow = ins.rows[0]
+      }
+
+      const dvState = workflow.dv && typeof workflow.dv === 'object' ? { ...workflow.dv } : {}
+      dvState.id = dvRow.dv_no
+      dvState.dbDvId = Number(dvRow.id)
+      dvState.payrollId = payRef
+      dvState.accountantRouteConfigured = true
+      dvState.chancellorRouteConfigured = true
+      dvState.generatedAt = dvState.generatedAt || now
+      dvState.preparedBy = dvState.preparedBy || actorUser.name
+      dvState.currentRevision = Number(dvState.currentRevision) || 1
+      dvState.events = Array.isArray(dvState.events) ? [...dvState.events] : []
+
+      if (action === 'CHECK') {
+        dvState.stage = 'Checked — Ready to Forward'
+        dvState.currentHolder = 'Accounting Section'
+        dvState.checkedBy = actorUser.name
+        dvState.checkedAt = now
+        dvState.events.push({
+          id: `DV-CHECK-${Date.now()}`,
+          at: now,
+          office: 'Accounting Section',
+          user: actorUser.name,
+          action: 'Marked DV as checked',
+          remarks: payload.remarks || 'Accounting reviewed DV details, payroll totals, and supporting documents.',
+        })
+        workflow.stage = 'DV_CHECKED'
+      } else {
+        // FORWARD_ACCOUNTANT
+        const nextRev = dvState.returnInfo ? dvState.currentRevision + 1 : dvState.currentRevision
+        const routing =
+          payload.activeRoutingInstance || `${dvRow.dv_no}-ACCOUNTANT-ROUTE-R${nextRev}-${Date.now()}`
+        dvState.currentRevision = nextRev
+        dvState.checkedBy = dvState.checkedBy || actorUser.name
+        dvState.checkedAt = dvState.checkedAt || now
+        dvState.forwardedAt = now
+        dvState.activeRoutingInstance = routing
+        dvState.stage = 'Awaiting Accountant Review'
+        dvState.currentHolder = 'Accountant'
+        dvState.events.push({
+          id: `DV-FORWARD-${Date.now()}`,
+          at: now,
+          office: 'Accounting Section',
+          user: actorUser.name,
+          action: 'Forwarded DV to Accountant',
+          remarks: payload.remarks || 'Checked Disbursement Voucher forwarded for Accountant certification.',
+        })
+        workflow.stage = 'AWAITING_ACCOUNTANT_REVIEW'
+
+        await ensureWorkflowStep(client, 'DV', 1, 'Accountant', false, 'Accountant DV Certification')
+        await ensureWorkflowStep(client, 'DV', 2, 'Office of the Chancellor', false, 'Chancellor Final Approval')
+
+        const pendSt = await getStatusId(client, 'APPROVAL', 'PENDING')
+        const existingReq = await client.query(
+          `SELECT id FROM approval_requests
+           WHERE document_type = 'DV' AND entity_type = 'DISBURSEMENT_VOUCHER' AND entity_id = $1
+           ORDER BY id DESC LIMIT 1`,
+          [dvRow.id],
+        )
+        if (existingReq.rows.length > 0) {
+          await client.query(
+            `UPDATE approval_requests
+             SET current_step = 1, status_id = $1, requested_by = $2
+             WHERE id = $3`,
+            [pendSt, actorUser.id, existingReq.rows[0].id],
+          )
+        } else {
+          await client.query(
+            `INSERT INTO approval_requests (document_type, entity_type, entity_id, current_step, status_id, requested_by)
+             VALUES ('DV', 'DISBURSEMENT_VOUCHER', $1, 1, $2, $3)`,
+            [dvRow.id, pendSt, actorUser.id],
+          )
+        }
+
+        await notifyRoleUsers(
+          client,
+          'Accountant',
+          dvState.returnInfo ? 'DV Resubmitted' : 'New DV for Review',
+          `Disbursement Voucher ${dvRow.dv_no} (${p.period_label}) was checked and forwarded by Accounting (${actorUser.name}) for Accountant certification.`,
+          'DISBURSEMENT_VOUCHER',
+          Number(dvRow.id),
+        )
+      }
+
+      workflow.dv = dvState
+      breakdown.workflow = workflow
+      await client.query(
+        `UPDATE payrolls SET breakdown = $1::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+        [JSON.stringify(breakdown), payrollId],
+      )
+
+      await auditService.logAction(
+        actorUser.id,
+        `Stage 9 (${action}): DV ${dvRow.dv_no} updated for ${payRef}`,
+        { payrollId, dvId: Number(dvRow.id), dvNo: dvRow.dv_no, action, stage: dvState.stage },
+        ip || null,
+        'DISBURSEMENT_VOUCHER',
+        Number(dvRow.id),
+      )
+
+      await client.query('COMMIT')
+      return { dvId: Number(dvRow.id), dvNo: dvRow.dv_no, workflow }
+    } catch (err) {
+      await client.query('ROLLBACK')
+      throw err
+    } finally {
+      client.release()
+    }
+  },
+
   async releaseDisbursement(
     payrollId: number,
     actingUserId?: number | null,
     ip?: string | null,
+    payload?: {
+      adaAdcaNumber?: string
+      method?: string
+      releaseEvent?: Record<string, any>
+      auditEvent?: Record<string, any>
+      acknowledgments?: Record<string, any>
+    },
+    actorUser?: AuthPayload,
   ): Promise<DisbursementRecord> {
     const res = await pool.query(`${PAYROLL_DETAIL_SQL} WHERE p.id = $1`, [payrollId])
     if (res.rows.length === 0) throw new Error(`Payroll record #${payrollId} not found.`)
@@ -374,45 +853,86 @@ export const disbursementService = {
 
     const journal = disbursementService.generateJournalEntry(b)
     const year = new Date().getFullYear()
-    const slipNo = `OBL-${year}-${String(payrollId).padStart(4, '0')}`
-    const dvNo = `DV-${year}-${String(payrollId).padStart(4, '0')}`
-    const jevNo = `JEV-${year}-${String(payrollId).padStart(4, '0')}`
-    const adaNo = `ADA-${year}-${String(payrollId).padStart(4, '0')}`
-    const lbFile = `LB_PAYROLL_${year}_${String(payrollId).padStart(4, '0')}.txt`
+    const padId = String(payrollId).padStart(4, '0')
+    const defaultSlipNo = `OBL-${year}-${padId}`
+    const defaultDvNo = `DV-${year}-${padId}`
+    const jevNo = `JEV-${year}-${padId}`
+    const requestedAdaNo = payload?.adaAdcaNumber?.trim() || `ADA-${year}-${padId}`
+    const lbFile = `LB_PAYROLL_${year}_${padId}.txt`
+    const now = new Date().toISOString()
 
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
 
-      const relDisbSt = (
-        await client.query(`SELECT id FROM statuses WHERE category = 'DISBURSEMENT' AND code = 'RELEASED' LIMIT 1`)
-      ).rows[0].id
-      const disbPaySt = (
-        await client.query(`SELECT id FROM statuses WHERE category = 'PAYROLL' AND code = 'DISBURSED' LIMIT 1`)
-      ).rows[0].id
+      const relDisbSt = await getStatusId(client, 'DISBURSEMENT', 'RELEASED')
+      const disbPaySt = await getStatusId(client, 'PAYROLL', 'DISBURSED')
       const actorId =
         actingUserId ||
+        actorUser?.id ||
         Number((await client.query(`SELECT id FROM users ORDER BY id ASC LIMIT 1`)).rows[0].id)
 
-      // 1. Upsert obligation_slip
-      const osRes = await client.query(
-        `INSERT INTO obligation_slips (payroll_id, slip_no, amount, status_id)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (slip_no) DO UPDATE SET status_id = EXCLUDED.status_id
-         RETURNING id`,
-        [payrollId, slipNo, b.total_gross, relDisbSt],
-      )
-      const osId = Number(osRes.rows[0].id)
+      // Lock payroll row for breakdown update
+      const pLock = await client.query(`SELECT breakdown, period_label FROM payrolls WHERE id = $1 FOR UPDATE`, [
+        payrollId,
+      ])
+      const breakdown =
+        pLock.rows[0]?.breakdown && typeof pLock.rows[0].breakdown === 'object'
+          ? { ...pLock.rows[0].breakdown }
+          : {}
+      const draftMeta = breakdown.draftMeta && typeof breakdown.draftMeta === 'object' ? breakdown.draftMeta : {}
+      const workflow = breakdown.workflow && typeof breakdown.workflow === 'object' ? { ...breakdown.workflow } : {}
 
-      // 2. Upsert disbursement_voucher
-      const dvRes = await client.query(
-        `INSERT INTO disbursement_vouchers (obligation_slip_id, dv_no, amount, dv_date, status_id)
-         VALUES ($1, $2, $3, CURRENT_DATE, $4)
-         ON CONFLICT (obligation_slip_id) DO UPDATE SET status_id = EXCLUDED.status_id
-         RETURNING id`,
-        [osId, dvNo, b.total_net, relDisbSt],
+      // 1. Update existing obligation_slip for this payroll OR insert default
+      const existingSlip = await client.query(
+        `SELECT id, slip_no FROM obligation_slips WHERE payroll_id = $1 ORDER BY id DESC LIMIT 1`,
+        [payrollId],
       )
-      const dvId = Number(dvRes.rows[0].id)
+      let osId: number
+      if (existingSlip.rows.length > 0) {
+        await client.query(`UPDATE obligation_slips SET status_id = $1 WHERE id = $2`, [
+          relDisbSt,
+          existingSlip.rows[0].id,
+        ])
+        osId = Number(existingSlip.rows[0].id)
+      } else {
+        const slipNo = workflow.budgetDoc?.reference || defaultSlipNo
+        const osRes = await client.query(
+          `INSERT INTO obligation_slips (payroll_id, slip_no, amount, status_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (slip_no) DO UPDATE SET status_id = EXCLUDED.status_id
+           RETURNING id`,
+          [payrollId, slipNo, b.total_gross, relDisbSt],
+        )
+        osId = Number(osRes.rows[0].id)
+      }
+
+      // 2. Update or insert disbursement_voucher
+      const existingDv = await client.query(
+        `SELECT id, dv_no FROM disbursement_vouchers WHERE obligation_slip_id = $1 ORDER BY id DESC LIMIT 1`,
+        [osId],
+      )
+      let dvId: number
+      let dvNo: string
+      if (existingDv.rows.length > 0) {
+        await client.query(`UPDATE disbursement_vouchers SET status_id = $1 WHERE id = $2`, [
+          relDisbSt,
+          existingDv.rows[0].id,
+        ])
+        dvId = Number(existingDv.rows[0].id)
+        dvNo = existingDv.rows[0].dv_no
+      } else {
+        dvNo = workflow.dv?.id || defaultDvNo
+        const dvRes = await client.query(
+          `INSERT INTO disbursement_vouchers (obligation_slip_id, dv_no, amount, dv_date, status_id)
+           VALUES ($1, $2, $3, CURRENT_DATE, $4)
+           ON CONFLICT (obligation_slip_id) DO UPDATE SET status_id = EXCLUDED.status_id
+           RETURNING id, dv_no`,
+          [osId, dvNo, b.total_net, relDisbSt],
+        )
+        dvId = Number(dvRes.rows[0].id)
+        dvNo = dvRes.rows[0].dv_no
+      }
 
       // 3. Upsert journal_entry + lines
       const jeRes = await client.query(
@@ -432,37 +952,148 @@ export const disbursementService = {
         )
       }
 
-      // 4. Upsert ada_form & bank_upload_file
-      const adaRes = await client.query(
-        `INSERT INTO ada_forms (payroll_id, form_type, ada_no, total_amount, file_path, status_id)
-         VALUES ($1, 'ADA', $2, $3, $4, $5)
-         ON CONFLICT (ada_no) DO UPDATE SET status_id = EXCLUDED.status_id
-         RETURNING id`,
-        [payrollId, adaNo, b.total_net, `/uploads/${adaNo}.pdf`, relDisbSt],
+      // 4. Upsert ada_form & bank_upload_file (checking existing by payroll_id first)
+      const empCount = Array.isArray(draftMeta.rows) && draftMeta.rows.length > 0 ? draftMeta.rows.length : 1
+      const existingAda = await client.query(
+        `SELECT id, ada_no FROM ada_forms WHERE payroll_id = $1 ORDER BY id DESC LIMIT 1`,
+        [payrollId],
       )
-      const adaId = Number(adaRes.rows[0].id)
+      let adaId: number
+      let finalAdaNo = requestedAdaNo
+      if (existingAda.rows.length > 0) {
+        finalAdaNo = existingAda.rows[0].ada_no
+        await client.query(
+          `UPDATE ada_forms SET status_id = $1, generated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+          [relDisbSt, existingAda.rows[0].id],
+        )
+        adaId = Number(existingAda.rows[0].id)
+      } else {
+        const adaRes = await client.query(
+          `INSERT INTO ada_forms (payroll_id, form_type, ada_no, total_amount, file_path, status_id)
+           VALUES ($1, 'ADA', $2, $3, $4, $5)
+           ON CONFLICT (ada_no) DO UPDATE SET status_id = EXCLUDED.status_id
+           RETURNING id, ada_no`,
+          [payrollId, requestedAdaNo, b.total_net, `/uploads/${requestedAdaNo}.pdf`, relDisbSt],
+        )
+        adaId = Number(adaRes.rows[0].id)
+        finalAdaNo = adaRes.rows[0].ada_no
+      }
       await client.query(
         `INSERT INTO bank_upload_files (ada_id, file_name, record_count, total_amount)
-         VALUES ($1, $2, 1, $3)
-         ON CONFLICT (ada_id) DO UPDATE SET file_name = EXCLUDED.file_name`,
-        [adaId, lbFile, b.total_net],
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (ada_id) DO UPDATE SET file_name = EXCLUDED.file_name, record_count = EXCLUDED.record_count, total_amount = EXCLUDED.total_amount`,
+        [adaId, lbFile, empCount, b.total_net],
       )
 
-      // 5. Update payroll status to DISBURSED
-      await client.query(`UPDATE payrolls SET status_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [disbPaySt, payrollId])
+      // 5. Update payroll status to DISBURSED + persist Stage 12 release metadata in breakdown.workflow
+      const cashierName = actorUser?.name || payload?.releaseEvent?.cashierName || 'Cashier Office'
+      const cashierUserId = actorUser?.accountId || actorUser?.username || payload?.releaseEvent?.cashierUserId || `USR-${actorId}`
+      const payRef = `PAY-DB-${payrollId}`
+      const releaseEvent = payload?.releaseEvent || {
+        id: `${payRef}-RELEASE-${now}`,
+        payrollId: payRef,
+        cashierUserId,
+        cashierName,
+        releasedAt: now,
+        previousStatus: 'Approved / Awaiting Cashier Release',
+        nextStatus: 'Released',
+        documentBundleId: workflow.dv?.downstreamBundle?.id || `${dvNo}-DOWNSTREAM-R1`,
+        acknowledgments: {
+          documentsReviewed: true,
+          signaturesHandledExternally: true,
+          landBankHandledExternally: true,
+          finalConfirmation: true,
+        },
+      }
+      const auditEvent = payload?.auditEvent || {
+        id: `${releaseEvent.id}-AUDIT`,
+        actorUserId: cashierUserId,
+        actorName: cashierName,
+        actorRole: 'Cashier',
+        payrollId: payRef,
+        action: 'Payroll Released',
+        recordedAt: now,
+        result: `Payroll ${payRef} marked Released (ADA ${finalAdaNo}) and payslips published in PostgreSQL.`,
+        demo: true,
+      }
 
-      // 6. Publish payslip for this payroll
+      const dvState = workflow.dv && typeof workflow.dv === 'object' ? { ...workflow.dv } : { id: dvNo, payrollId: payRef }
+      dvState.releaseStatus = 'Released'
+      dvState.currentHolder = 'Cashier Office — Released'
+      dvState.events = [
+        ...(Array.isArray(dvState.events) ? dvState.events : []),
+        {
+          id: releaseEvent.id,
+          at: now,
+          office: 'Cashier Office',
+          user: cashierName,
+          action: 'Payroll marked Released',
+          remarks: `Disbursement released (ADA ${finalAdaNo}) and official employee payslips published.`,
+        },
+      ]
+
+      workflow.stage = 'RELEASED'
+      workflow.dv = dvState
+      workflow.cashierRelease = {
+        releasedAt: now,
+        releasedBy: cashierName,
+        cashierUserId,
+        adaAdcaNumber: finalAdaNo,
+        method: payload?.method || 'ADA',
+        releaseEvent,
+        auditEvent,
+      }
+      breakdown.workflow = workflow
+
+      await client.query(
+        `UPDATE payrolls
+         SET status_id = $1, breakdown = $2::jsonb, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3`,
+        [disbPaySt, JSON.stringify(breakdown), payrollId],
+      )
+
+      // 6. Publish payslip row for this payroll in PostgreSQL `payslips`
       await client.query(
         `INSERT INTO payslips (payroll_id, published_at)
          VALUES ($1, CURRENT_TIMESTAMP)
-         ON CONFLICT (payroll_id) DO NOTHING`,
+         ON CONFLICT (payroll_id) DO UPDATE SET published_at = EXCLUDED.published_at`,
         [payrollId],
       )
 
+      // 7. Insert real PostgreSQL notifications for every employee included in this payroll
+      const includedEmployeeNos = new Set<string>()
+      if (b.employee_no) includedEmployeeNos.add(String(b.employee_no))
+      if (Array.isArray(draftMeta.rows)) {
+        for (const r of draftMeta.rows) {
+          if (r?.employeeId) includedEmployeeNos.add(String(r.employeeId))
+        }
+      }
+      if (includedEmployeeNos.size > 0) {
+        const empUsersRes = await client.query(
+          `SELECT DISTINCT u.id
+           FROM users u
+           JOIN employees e ON e.id = u.employee_id
+           WHERE e.employee_no = ANY($1::text[]) AND u.is_active = TRUE`,
+          [Array.from(includedEmployeeNos)],
+        )
+        for (const uRow of empUsersRes.rows) {
+          await client.query(
+            `INSERT INTO notifications (user_id, title, message, entity_type, entity_id, is_read)
+             VALUES ($1, $2, $3, 'PAYSLIP', $4, FALSE)`,
+            [
+              Number(uRow.id),
+              'Payroll Released — Payslip Available',
+              `Payroll ${payRef} (${b.period_label}) has been released by the Cashier Office. Your official payslip is now available in My Payslips.`,
+              payrollId,
+            ],
+          )
+        }
+      }
+
       await auditService.logAction(
         actorId,
-        `Released disbursement & published payslip for payroll #${payrollId}`,
-        { payrollId, dvNo, adaNo, amount: b.total_net },
+        `Stage 12: Released disbursement & published payslip for payroll #${payrollId}`,
+        { payrollId, dvNo, adaNo: finalAdaNo, amount: b.total_net },
         ip || null,
         'DISBURSEMENT_VOUCHER',
         dvId,

@@ -314,6 +314,9 @@ function TransmittalDetails({ record, linkedSubmissions, onViewSubmission, onClo
           highlightRole="HR Office"
           data={buildSubmissionTimeline({
             reference: record.id,
+            payrollType: record.payrollTypeName,
+            period: record.payrollPeriod,
+            fund: record.fund,
             status: 'Transmitted',
             transmittedAt: record.issuedAt,
             transmittalId: record.id,
@@ -418,7 +421,14 @@ export function Transmittals({ employees, submissions, setSubmissions, transmitt
   return (
     <>
       <div className="grid gap-6 font-sans">
-        <div><p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">Transmittals</p><p className="mt-2 text-sm leading-relaxed text-text-muted">Prepare and track electronic transmittals of verified payroll submissions to the Accounting Section.</p><div className="mt-4"><Alert tone="info" title="Verified submissions only">Only HR-verified submissions are eligible for electronic transmittal. Original paper documents remain the official records.</Alert></div></div>
+        <div className="border-b border-border/80 pb-5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Human Resource Office
+          </p>
+          <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-bold tracking-tight leading-tight sm:text-[1.75rem] text-text">Transmittals</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">Prepare and track electronic transmittals of HR-verified payroll submissions to the Accounting Section.</p>
+        </div>
         <section className="overflow-hidden rounded-card bg-surface elevate">
           <div className="border-b border-border p-5 sm:p-6">
             <div role="tablist" aria-label="Transmittal views" className="grid max-w-lg grid-cols-2 gap-1 rounded-control bg-canvas p-1"><Button type="button" variant={tab === 'ready' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'ready'} onClick={() => switchTab('ready')} className={clsx('h-11 border-0 shadow-none', tab !== 'ready' && 'bg-transparent text-text-muted')}>Ready for Transmittal <span className="rounded-full bg-deep/10 px-1.5 py-0.5 text-xs">{readyRecords.length}</span></Button><Button type="button" variant={tab === 'history' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'history'} onClick={() => switchTab('history')} className={clsx('h-11 border-0 shadow-none', tab !== 'history' && 'bg-transparent text-text-muted')}>Transmittal History <span className="rounded-full bg-deep/10 px-1.5 py-0.5 text-xs">{historyRecords.length}</span></Button></div>

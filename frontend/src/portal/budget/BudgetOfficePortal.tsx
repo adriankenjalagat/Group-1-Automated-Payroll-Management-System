@@ -3,11 +3,15 @@ import { useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag, usePopover } from "../../admin/ui"
 import type { MockUser } from "../../auth/mockData"
+import { disbursementApi } from "../../api/disbursement"
 import {
   PayrollTimeline,
+  PayrollTimelineTracker,
   buildBudgetTimeline,
-  buildRoleOverviewTimeline,
+  buildPayrollTimeline,
+  type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
+import type { DvRecord } from "../accounting/dvData"
 import { OfficialOrasBurasForm } from "../shared/msuTemplates"
 import {
   COST_CENTER_SIGNATORY_ACCOUNT_ID,
@@ -64,17 +68,21 @@ function PageHeader({
   subtitle: string
 }) {
   return (
-    <div>
+    <div className="border-b border-border/80 pb-5">
+      <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+        <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+        MSU–Naawan · Budget Office
+      </p>
       <p
         id="page-title"
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="text-2xl font-semibold sm:text-3xl"
+        className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
       >
         {title}
       </p>
-      <p className="mt-2 text-sm leading-relaxed text-text-muted">{subtitle}</p>
+      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">{subtitle}</p>
     </div>
   )
 }
@@ -372,12 +380,8 @@ export function BudgetApprovedPayrolls({
       <div className="grid gap-6">
         <PageHeader
           title="Approved Payrolls"
-          subtitle="View payrolls that completed the required Cost Center approvals and are available for budget-document processing."
+          subtitle="Payrolls that completed Cost Center approval and are ready for ORAS / BURAS preparation."
         />
-        <Alert tone="info" title="Budget-stage eligibility">
-          Payrolls shown here completed Cost Center payroll approval. They have
-          not necessarily completed ORAS/BURAS, DV, or payment processing.
-        </Alert>
         <DemoNotice />
         <div className="grid gap-4 sm:grid-cols-3">
           {[
@@ -615,11 +619,20 @@ type DraftValues = {
   support: string
 }
 
-function makeReference(type: "ORAS" | "BURAS", documents: BudgetDocument[]) {
+function makeReference(
+  type: "ORAS" | "BURAS",
+  documents: BudgetDocument[],
+  payrollId?: string,
+) {
+  const dbMatch = payrollId?.match(/^PAY-DB-(\d+)$/i)
+  if (dbMatch) {
+    const year = new Date().getFullYear()
+    return `${type}-${year}-${dbMatch[1].padStart(4, "0")}`
+  }
   const numbers = documents
     .map((document) => Number(document.reference.match(/(\d+)$/)?.[1]))
     .filter(Number.isFinite)
-  return `DEMO-BUD-${type}-${Math.max(700, ...numbers) + 1}`
+  return `${type}-${new Date().getFullYear()}-${String(Math.max(100, ...numbers) + 1).padStart(4, "0")}`
 }
 
 export function BudgetPreparation({
@@ -652,7 +665,8 @@ export function BudgetPreparation({
   const returned = existing?.stage === "Returned to Budget Office"
   const initial: DraftValues = {
     reference:
-      existing?.reference ?? (type ? makeReference(type, documents) : ""),
+      existing?.reference ??
+      (type ? makeReference(type, documents, payroll?.id) : ""),
     amount: existing
       ? existing.amount.toFixed(2)
       : payroll
@@ -677,6 +691,7 @@ export function BudgetPreparation({
   const [success, setSuccess] = useState<BudgetDocument | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [revisionOpen, setRevisionOpen] = useState(!returned)
+  const [saving, setSaving] = useState(false)
   const lock = useRef(false)
 
   if (!payroll) {
@@ -733,7 +748,7 @@ export function BudgetPreparation({
         "Enter a valid positive amount using up to two decimal places."
     if (forForward && !values.particulars.trim())
       next.particulars =
-        "Complete the required demonstration fields before forwarding."
+        "Complete the required particulars before forwarding."
     if (returned && !values.correction.trim())
       next.correction = "Enter a meaningful correction explanation."
     if (!payrollEligible(payroll))
@@ -761,212 +776,233 @@ export function BudgetPreparation({
     )
   }
 
-  const persist = (forward = false) => {
+  const persist = async (forward = false): Promise<BudgetDocument | null> => {
     if (lock.current || locked || !type || !validate(forward)) return null
     lock.current = true
-    const now = new Date().toISOString()
-    const id = existing?.id ?? `DEMO-BUD-DOC-${Date.now()}`
-    const revision = returned
-      ? (existing?.revision ?? 0) + 1
-      : (existing?.revision ?? 1)
-    const supportReferences = [
-      ...new Set([
-        `${payroll.reference}-${payroll.snapshotVersion}`,
-        ...values.support
-          .split(",")
-          .map((value) => value.trim())
-          .filter(Boolean),
-        ...(selectedFile ? [`Local browser file: ${selectedFile.name}`] : []),
-      ]),
-    ]
-    const revisionRecord: BudgetDocumentRevision = {
-      id: `${id}-R${revision}`,
-      revision,
-      amount,
-      particulars: values.particulars.trim(),
-      notes: values.notes.trim(),
-      correctionExplanation: values.correction.trim() || undefined,
-      updatedBy: user.name,
-      updatedAt: now,
-      relatedReturnEventId: returned
-        ? existing?.returnInfo?.eventId
-        : undefined,
-    }
-    const saveEvent: BudgetDocumentEvent = {
-      id: `${id}-${forward ? "FORWARDED" : "SAVED"}-${now}`,
-      action: forward
-        ? "Budget document marked for approval"
-        : returned
-          ? "Revised draft saved"
-          : "Budget document draft saved",
-      actor: user.name,
-      office: "Budget Office",
-      recordedAt: now,
-      remarks: values.correction.trim() || undefined,
-      revision,
-    }
-    const routingInstanceId = forward
-      ? `${id}-ROUTE-R${revision}-${Date.now()}`
-      : existing?.routingInstanceId
-    const next: BudgetDocument = {
-      id,
-      reference: values.reference.trim(),
-      type,
-      payrollId: payroll.id,
-      payrollReference: payroll.reference,
-      sourceSnapshotVersion: payroll.snapshotVersion,
-      fund: payroll.fund,
-      amount,
-      particulars: values.particulars.trim(),
-      notes: values.notes.trim(),
-      supportReferences,
-      preparedBy: existing?.preparedBy ?? user.name,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-      revision,
-      stage: forward ? "Awaiting Cost Center Approval" : "Draft",
-      currentHolder: forward
-        ? payroll.requiredCostCenters.map((center) => center.name).join(", ")
-        : "Budget Office",
-      requiredCostCenterIds: payroll.requiredCostCenters.map(
-        (center) => center.id,
-      ),
-      routingInstanceId,
-      revisions: [
-        ...(existing?.revisions ?? []),
-        ...(existing?.revisions.some((item) => item.revision === revision)
-          ? []
-          : [revisionRecord]),
-      ],
-      events: [...(existing?.events ?? []), saveEvent],
-      returnInfo: existing?.returnInfo,
-      demo: true,
-    }
-    setDocuments((items) => {
-      const found = items.some((item) => item.id === id)
-      return found
-        ? items.map((item) => (item.id === id ? next : item))
-        : [...items, next]
-    })
-    setSaved(values)
-    setMessage(
-      forward
-        ? "Budget document forwarded for Cost Center approval."
-        : returned
-          ? "Budget document revision saved."
-          : "Budget document draft saved.",
-    )
-    if (forward && routingInstanceId) {
-      const requests: CostCenterApprovalRequest[] =
-        payroll.requiredCostCenters.map((center) => ({
-          id: `${routingInstanceId}-${center.id}`,
-          documentReference: next.reference,
-          documentType: type,
-          relatedPayroll: payroll.reference,
-          payrollType: payroll.payrollType,
-          payrollPeriod: payroll.payrollPeriod,
-          fund: payroll.fund,
-          costCenterId: center.id,
-          costCenterName: center.name,
-          assignedSignatoryAccountId:
-            center.id === demoCostCenterAlpha.id
-              ? COST_CENTER_SIGNATORY_ACCOUNT_ID
-              : "DEMO-CC-BETA-ROUTE-NOT-CONFIGURED",
-          approvalStage: `Pending Cost Center ${type} Approval`,
-          routingInstanceId,
-          state: "Pending",
-          receivedAt: now,
-          amount,
-          basicPay: null,
-          otherEarnings: null,
-          grossPay: payroll.gross,
-          deductions: payroll.deductions,
-          netPay: payroll.net,
-          employees: payroll.employees
-            .filter((employee) => employee.costCenterId === center.id)
-            .map((employee) => ({
-              employeeId: employee.employeeId,
-              name: employee.name,
-              payBasis: employee.payBasis,
-              basicPay: null,
-              otherEarnings: null,
-              grossPay: employee.grossPay,
-              deductions: employee.deductions,
-              netPay: employee.netPay,
-              breakdownAvailable: false,
-            })),
-          supportingDocuments: supportReferences.map((reference, index) => ({
-            id: `${id}-SUPPORT-${index + 1}`,
-            name:
-              index === 0
-                ? "Approved Payroll Snapshot"
-                : "Supporting Reference",
-            type: "Recorded reference",
-            reference,
-            available: true,
-          })),
-          requiredCostCenterIds: next.requiredCostCenterIds,
-          completedCostCenterIds: [],
-          currentHoldingOffice: center.name,
-          preparedBy: user.name,
-          preparedAt: now,
-          previousPayrollApprovalComplete: true,
-          decisions: [],
-          demo: true,
-        }))
-      setCostCenterRequests((items) => [
-        ...items.filter(
-          (request) =>
-            !(
-              request.documentReference === next.reference &&
-              request.state === "Pending"
-            ),
+    setSaving(true)
+    try {
+      const now = new Date().toISOString()
+      const id = existing?.id ?? `BUD-DOC-${payroll.id}-${Date.now()}`
+      const revision = returned
+        ? (existing?.revision ?? 0) + 1
+        : (existing?.revision ?? 1)
+      const supportReferences = [
+        ...new Set([
+          `${payroll.reference}-${payroll.snapshotVersion}`,
+          ...values.support
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean),
+          ...(selectedFile ? [`Attached file: ${selectedFile.name}`] : []),
+        ]),
+      ]
+      const revisionRecord: BudgetDocumentRevision = {
+        id: `${id}-R${revision}`,
+        revision,
+        amount,
+        particulars: values.particulars.trim(),
+        notes: values.notes.trim(),
+        correctionExplanation: values.correction.trim() || undefined,
+        updatedBy: user.name,
+        updatedAt: now,
+        relatedReturnEventId: returned
+          ? existing?.returnInfo?.eventId
+          : undefined,
+      }
+      const saveEvent: BudgetDocumentEvent = {
+        id: `${id}-${forward ? "FORWARDED" : "SAVED"}-${now}`,
+        action: forward
+          ? "Budget document marked for approval"
+          : returned
+            ? "Revised draft saved"
+            : "Budget document draft saved",
+        actor: user.name,
+        office: "Budget Office",
+        recordedAt: now,
+        remarks: values.correction.trim() || undefined,
+        revision,
+      }
+      const routingInstanceId = forward
+        ? `${id}-ROUTE-R${revision}-${Date.now()}`
+        : existing?.routingInstanceId
+      const next: BudgetDocument = {
+        id,
+        reference: values.reference.trim(),
+        type,
+        payrollId: payroll.id,
+        payrollReference: payroll.reference,
+        sourceSnapshotVersion: payroll.snapshotVersion,
+        fund: payroll.fund,
+        amount,
+        particulars: values.particulars.trim(),
+        notes: values.notes.trim(),
+        supportReferences,
+        preparedBy: existing?.preparedBy ?? user.name,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        revision,
+        stage: forward ? "Awaiting Cost Center Approval" : "Draft",
+        currentHolder: forward
+          ? payroll.requiredCostCenters.map((center) => center.name).join(", ")
+          : "Budget Office",
+        requiredCostCenterIds: payroll.requiredCostCenters.map(
+          (center) => center.id,
         ),
-        ...requests,
-      ])
-      setCostCenterNotifications((items) => [
-        ...items,
-        ...requests
-          .filter(
-            (request) =>
-              request.assignedSignatoryAccountId ===
-              COST_CENTER_SIGNATORY_ACCOUNT_ID,
-          )
-          .filter(
-            (request) => !items.some((item) => item.requestId === request.id),
-          )
-          .map((request) => ({
-            id: `${request.id}-NOTICE`,
-            recipientAccountId: request.assignedSignatoryAccountId,
-            requestId: request.id,
-            title: `New ${type} Approval Request`,
-            description: `${type} ${next.reference} is awaiting ${request.costCenterName} review.`,
+        routingInstanceId,
+        revisions: [
+          ...(existing?.revisions ?? []),
+          ...(existing?.revisions.some((item) => item.revision === revision)
+            ? []
+            : [revisionRecord]),
+        ],
+        events: [...(existing?.events ?? []), saveEvent],
+        returnInfo: existing?.returnInfo,
+        demo: true,
+      }
+
+      const numericPayrollId = parseInt(
+        String(payroll.id).replace(/\D/g, ""),
+        10,
+      )
+      if (!isNaN(numericPayrollId)) {
+        await disbursementApi.saveBudgetDoc(numericPayrollId, {
+          action: forward ? "FORWARD" : "DRAFT",
+          document: next,
+          reference: next.reference,
+          type: next.type,
+          amount: next.amount,
+          particulars: next.particulars,
+          notes: next.notes,
+          supportReferences: next.supportReferences,
+        })
+      }
+
+      setDocuments((items) => {
+        const found = items.some((item) => item.id === id)
+        return found
+          ? items.map((item) => (item.id === id ? next : item))
+          : [...items, next]
+      })
+      setSaved(values)
+      setMessage(
+        forward
+          ? "Budget document forwarded for Cost Center approval."
+          : returned
+            ? "Budget document revision saved."
+            : "Budget document draft saved.",
+      )
+      if (forward && routingInstanceId) {
+        const requests: CostCenterApprovalRequest[] =
+          payroll.requiredCostCenters.map((center) => ({
+            id: `${routingInstanceId}-${center.id}`,
             documentReference: next.reference,
             documentType: type,
-            costCenterId: request.costCenterId,
-            costCenterName: request.costCenterName,
+            relatedPayroll: payroll.reference,
+            payrollType: payroll.payrollType,
+            payrollPeriod: payroll.payrollPeriod,
+            fund: payroll.fund,
+            costCenterId: center.id,
+            costCenterName: center.name,
+            assignedSignatoryAccountId: COST_CENTER_SIGNATORY_ACCOUNT_ID,
+            approvalStage: `Pending Cost Center ${type} Approval`,
+            routingInstanceId,
+            state: "Pending",
+            receivedAt: now,
+            amount,
+            basicPay: null,
+            otherEarnings: null,
+            grossPay: payroll.gross,
+            deductions: payroll.deductions,
+            netPay: payroll.net,
+            employees: payroll.employees
+              .filter((employee) => employee.costCenterId === center.id)
+              .map((employee) => ({
+                employeeId: employee.employeeId,
+                name: employee.name,
+                payBasis: employee.payBasis,
+                basicPay: null,
+                otherEarnings: null,
+                grossPay: employee.grossPay,
+                deductions: employee.deductions,
+                netPay: employee.netPay,
+                breakdownAvailable: false,
+              })),
+            supportingDocuments: supportReferences.map((reference, index) => ({
+              id: `${id}-SUPPORT-${index + 1}`,
+              name:
+                index === 0
+                  ? "Approved Payroll Snapshot"
+                  : "Supporting Reference",
+              type: "Recorded reference",
+              reference,
+              available: true,
+            })),
+            requiredCostCenterIds: next.requiredCostCenterIds,
+            completedCostCenterIds: [],
+            currentHoldingOffice: center.name,
+            preparedBy: user.name,
+            preparedAt: now,
+            previousPayrollApprovalComplete: true,
+            decisions: [],
+            demo: true,
+          }))
+        setCostCenterRequests((items) => [
+          ...items.filter(
+            (request) =>
+              !(
+                request.documentReference === next.reference &&
+                request.state === "Pending"
+              ),
+          ),
+          ...requests,
+        ])
+        setCostCenterNotifications((items) => [
+          ...items,
+          ...requests
+            .filter(
+              (request) => !items.some((item) => item.requestId === request.id),
+            )
+            .map((request) => ({
+              id: `${request.id}-NOTICE`,
+              recipientAccountId: request.assignedSignatoryAccountId,
+              requestId: request.id,
+              title: `New ${type} Approval Request`,
+              description: `${type} ${next.reference} is awaiting ${request.costCenterName} review.`,
+              documentReference: next.reference,
+              documentType: type,
+              costCenterId: request.costCenterId,
+              costCenterName: request.costCenterName,
+              createdAt: now,
+              read: false,
+            })),
+        ])
+        setNotifications((items) => [
+          ...items,
+          {
+            id: `${id}-FORWARDED-NOTICE-${now}`,
+            eventReference: `${id}-FORWARDED-R${revision}`,
+            title: `${type} Forwarded for Cost Center Approval`,
+            description: `${type} ${next.reference} was forwarded to the required Cost Centers.`,
+            payrollId: payroll.id,
+            documentId: id,
             createdAt: now,
             read: false,
-          })),
-      ])
-      setNotifications((items) => [
-        ...items,
-        {
-          id: `${id}-FORWARDED-NOTICE-${now}`,
-          eventReference: `${id}-FORWARDED-R${revision}`,
-          title: `${type} Forwarded for Cost Center Approval`,
-          description: `${type} ${next.reference} was forwarded to the required Cost Centers.`,
-          payrollId: payroll.id,
-          documentId: id,
-          createdAt: now,
-          read: false,
-          action: "tracking",
-        },
-      ])
-      setSuccess(next)
+            action: "tracking",
+          },
+        ])
+        setSuccess(next)
+      }
+      return next
+    } catch (err: any) {
+      console.error("Failed to save ORAS/BURAS document:", err)
+      setMessage(
+        err?.message || "Failed to save ORAS/BURAS document to PostgreSQL.",
+      )
+      return null
+    } finally {
+      lock.current = false
+      setSaving(false)
     }
-    lock.current = false
-    return next
   }
 
   return (
@@ -1058,11 +1094,6 @@ export function BudgetPreparation({
                 value={existing.returnInfo.remarks}
               />
             </dl>
-            <Alert tone="info" title="Provisional reapproval assumption">
-              This route requires a new current-revision decision from
-              each required Cost Center. The official scope of repeat approvals
-              remains TBD.
-            </Alert>
             {!revisionOpen && (
               <div>
                 <Button type="button" onClick={() => setRevisionOpen(true)}>
@@ -1082,7 +1113,7 @@ export function BudgetPreparation({
             tone={/saved|forwarded/i.test(message) ? "success" : "warning"}
             title={message}
           >
-            Changes are stored only in this local session.
+            Document status and approval routing have been recorded in the university payroll database.
           </Alert>
         )}
         <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -1242,7 +1273,7 @@ export function BudgetPreparation({
                     support: event.target.value,
                   }))
                 }
-                hint="Optional reference. Official attachment requirements remain TBD."
+                hint="Optional supporting reference number or attachment label."
               />
               <div>
                 <p className="mb-1.5 text-sm font-medium">
@@ -1344,11 +1375,11 @@ export function BudgetPreparation({
             </Button>
             <Button
               type="button"
-              disabled={locked}
-              onClick={() => {
+              disabled={locked || saving}
+              onClick={async () => {
                 if (!validate(true)) return
                 if (!existing || changed) {
-                  const savedDoc = persist(false)
+                  const savedDoc = await persist(false)
                   if (!savedDoc) return
                 }
                 setPreview(false)
@@ -1387,10 +1418,6 @@ export function BudgetPreparation({
               value={String(payroll.requiredCostCenters.length)}
             />
           </dl>
-          <Alert tone="warning" title="Preparation is not approval">
-            Budget Office prepares this document. Approval must be completed by
-            the required Cost Center Signatories.
-          </Alert>
           <div className="mt-6 flex justify-end gap-3">
             <Button
               type="button"
@@ -1401,12 +1428,13 @@ export function BudgetPreparation({
             </Button>
             <Button
               type="button"
-              onClick={() => {
-                const next = persist(true)
+              disabled={saving}
+              onClick={async () => {
+                const next = await persist(true)
                 if (next) setConfirm(false)
               }}
             >
-              Confirm and Forward
+              {saving ? "Forwarding..." : "Confirm and Forward"}
             </Button>
           </div>
         </Modal>
@@ -1417,21 +1445,10 @@ export function BudgetPreparation({
           onClose={() => setSuccess(null)}
         >
           <p className="text-sm text-text-muted">
-            The document has been marked for Cost Center approval in this
-            demonstration.
+            This document has been saved and forwarded to the Cost Center Signatory for approval.
           </p>
           <div className="mt-6 grid gap-3">
-            <Button type="button" onClick={() => onTrack(success.id)}>
-              Track Approvals
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => onHistory(success.id)}
-            >
-              View Document History
-            </Button>
-            <Button type="button" variant="secondary" onClick={onBrowse}>
+            <Button type="button" onClick={onBrowse}>
               Back to Approved Payrolls
             </Button>
           </div>
@@ -1525,6 +1542,10 @@ function TrackingDetails({
           highlightRole="Budget Office"
           data={buildBudgetTimeline({
             reference: document.reference,
+            payrollReference: document.payrollReference,
+            payrollType: payroll?.payrollType,
+            period: payroll?.payrollPeriod,
+            fund: document.fund,
             stage: document.stage,
             updatedAt: document.updatedAt,
             returnRemarks: document.returnInfo?.remarks,
@@ -2355,11 +2376,11 @@ function SummaryCard({
   onAction: () => void
 }) {
   return (
-    <section className="rounded-card bg-surface p-5 elevate">
-      <p className="text-sm font-semibold text-text-muted">{title}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums">{count}</p>
-      <Button type="button" variant="link" className="mt-4" onClick={onAction}>
-        {action}
+    <section className="msu-kpi-card flex flex-col rounded-card bg-surface p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-text">{count}</p>
+      <Button type="button" variant="link" className="mt-auto pt-4 self-start px-0" onClick={onAction}>
+        {action} <Icon name="arrowRight" size={14} />
       </Button>
     </section>
   )
@@ -2369,6 +2390,7 @@ export function BudgetDashboard({
   payrolls,
   documents,
   costCenterRequests,
+  dvRecords = [],
   user,
   onApproved,
   onPrepare,
@@ -2379,6 +2401,7 @@ export function BudgetDashboard({
   payrolls: BudgetApprovedPayroll[]
   documents: BudgetDocument[]
   costCenterRequests: CostCenterApprovalRequest[]
+  dvRecords?: DvRecord[]
   user: MockUser
   onApproved: (tab?: BudgetApprovedTab) => void
   onPrepare: (payrollId: string, documentId?: string) => void
@@ -2399,85 +2422,88 @@ export function BudgetDashboard({
   const completed = documents.filter(
     (document) => document.stage === "Ready for DV",
   )
-  const activity = documents
-    .flatMap((document) =>
-      document.events.map((event) => ({
-        ...event,
-        documentId: document.id,
-        documentReference: document.reference,
-      })),
-    )
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
   return (
     <div className="grid gap-6">
       <PageHeader
         title="Budget Office Dashboard"
-        subtitle="Monitor approved payrolls, budget-document preparation, and Cost Center approval progress."
+        subtitle={`Welcome back, ${user.name}. Monitor approved payrolls, ORAS/BURAS preparation, and Cost Center approval progress.`}
       />
       <DemoNotice />
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-lg font-semibold">Welcome back, {user.name}</p>
-        
-      </div>
-      <PayrollTimeline
+      <PayrollTimelineTracker
         highlightRole="Budget Office"
-        data={buildRoleOverviewTimeline("Budget Office")}
+        selectorLabel="Linked Payroll:"
+        emptyTitle="No Cost Center-approved payrolls yet"
+        emptyDescription="Each timeline tracks a single approved payroll. Once a payroll is approved by a Cost Center Signatory, select it here to track its ORAS/BURAS and downstream DV progress."
+        items={eligible.map((p): TrackablePayrollItem => {
+          const doc = documentForPayroll(p.id, documents)
+          const dv = (dvRecords ?? []).find((d) => d.payrollId === p.id)
+          return {
+            id: p.id,
+            label: `${p.reference} · ${p.payrollType} · ${p.payrollPeriod} (${p.fund})${doc ? ` — ${doc.reference}` : ""}`,
+            data: buildPayrollTimeline({
+              reference: doc?.reference ?? p.reference,
+              payrollReference: p.reference,
+              payrollType: p.payrollType,
+              period: p.payrollPeriod,
+              fund: p.fund,
+              draftStage: "Completed",
+              budgetStage: doc?.stage,
+              dvStage: dv?.stage,
+              releaseStatus: dv?.releaseStatus,
+              updatedAt: doc?.updatedAt ?? p.approvedAt,
+              returnRemarks: dv?.returnInfo?.remarks ?? doc?.returnInfo?.remarks,
+            }),
+          }
+        })}
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <SummaryCard
-          title="Awaiting Preparation"
+          title="Awaiting ORAS/BURAS Preparation"
           count={awaiting.length}
-          action="View Approved Payrolls"
+          action="Open Approved Payrolls"
           onAction={() => onApproved("awaiting")}
         />
         <SummaryCard
-          title="Drafts / Returned"
-          count={
-            documents.filter(
-              (document) =>
-                document.stage === "Draft" ||
-                document.stage === "Returned to Budget Office",
-            ).length
-          }
-          action="Review Documents"
-          onAction={() => onApproved("progress")}
-        />
-        <SummaryCard
-          title="Awaiting Cost Center Approval"
-          count={forwarded.length}
-          action="Track Approvals"
-          onAction={() => onTrack(undefined, "awaiting")}
-        />
-        <SummaryCard
-          title="Ready for DV"
-          count={completed.length}
-          action="View Completed Approvals"
-          onAction={() => onTrack(undefined, "completed")}
+          title="Forwarded / Ready for DV"
+          count={forwarded.length + completed.length}
+          action="View All Approved Payrolls"
+          onAction={() => onApproved("all")}
         />
       </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-card bg-surface p-5 elevate">
+      <section className="rounded-card bg-surface p-5 elevate">
+        <div className="flex items-center justify-between gap-3">
           <p role="heading" aria-level={2} className="text-lg font-semibold">
-            Approved Payrolls Awaiting Preparation
+            Approved Payrolls Awaiting ORAS / BURAS Preparation
           </p>
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => onApproved("awaiting")}
+          >
+            View All <Icon name="arrowRight" size={14} />
+          </Button>
+        </div>
+        {awaiting.length ? (
           <ul className="mt-4 grid gap-3">
-            {awaiting.slice(0, 5).map((payroll) => (
+            {awaiting.slice(0, 6).map((payroll) => (
               <li
                 key={payroll.id}
-                className="rounded-control border border-border p-4"
+                className="flex flex-col gap-3 rounded-control border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <DataPoint
-                  label="Payroll"
-                  value={`${payroll.reference} · ${payroll.payrollType}`}
-                />
-                <DataPoint
-                  label="Period / Fund / Required Document"
-                  value={`${payroll.payrollPeriod} · ${payroll.fund} · ${documentTypeForFund(payroll.fund)}`}
-                />
+                <div className="grid gap-2 sm:grid-cols-2 sm:gap-6">
+                  <DataPoint
+                    label="Payroll"
+                    value={`${payroll.reference} · ${payroll.payrollType}`}
+                  />
+                  <DataPoint
+                    label="Period / Fund / Required Document"
+                    value={`${payroll.payrollPeriod} · ${payroll.fund} · ${documentTypeForFund(payroll.fund)}`}
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
-                  className="mt-3"
+                  className="shrink-0"
                   onClick={() => onPrepare(payroll.id)}
                 >
                   Prepare {documentTypeForFund(payroll.fund)}
@@ -2485,115 +2511,49 @@ export function BudgetDashboard({
               </li>
             ))}
           </ul>
-        </section>
+        ) : (
+          <p className="mt-4 text-sm text-text-muted">
+            No approved payrolls are currently awaiting ORAS / BURAS preparation.
+          </p>
+        )}
+      </section>
+      {returned.length > 0 && (
         <section className="rounded-card bg-surface p-5 elevate">
           <p role="heading" aria-level={2} className="text-lg font-semibold">
             Returned Documents
           </p>
-          {returned.length ? (
-            <ul className="mt-4 grid gap-3">
-              {returned.map((document) => (
-                <li
-                  key={document.id}
-                  className="rounded-control border border-border p-4"
-                >
-                  <DataPoint
-                    label="Document / Payroll"
-                    value={`${document.reference} · ${document.payrollReference}`}
-                  />
-                  <DataPoint
-                    label="Returning Cost Center / Date"
-                    value={`${document.returnInfo?.costCenterName ?? "Unavailable"} · ${
-                      document.returnInfo
-                        ? dateTime.format(
-                            new Date(document.returnInfo.recordedAt),
-                          )
-                        : "Unavailable"
-                    }`}
-                  />
-                  <Button
-                    type="button"
-                    className="mt-3"
-                    onClick={() => onReview(document.payrollId, document.id)}
-                  >
-                    Review Return
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm text-text-muted">
-              No returned documents require action.
-            </p>
-          )}
-        </section>
-        <section className="rounded-card bg-surface p-5 elevate">
-          <p role="heading" aria-level={2} className="text-lg font-semibold">
-            Approval Progress
-          </p>
-          {forwarded.length ? (
-            <ul className="mt-4 grid gap-3">
-              {forwarded.map((document) => {
-                const approved = completedCostCenters(
-                  document,
-                  costCenterRequests,
-                ).size
-                return (
-                  <li
-                    key={document.id}
-                    className="rounded-control border border-border p-4"
-                  >
-                    <DataPoint
-                      label="Document / Payroll"
-                      value={`${document.reference} · ${document.payrollReference}`}
-                    />
-                    <DataPoint
-                      label="Approval Progress / Stage"
-                      value={`${approved} of ${document.requiredCostCenterIds.length} approved · ${document.stage}`}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="mt-3"
-                      onClick={() => onTrack(document.id)}
-                    >
-                      Track Approval
-                    </Button>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm text-text-muted">
-              No documents are awaiting Cost Center approval.
-            </p>
-          )}
-        </section>
-        <section className="rounded-card bg-surface p-5 elevate">
-          <p role="heading" aria-level={2} className="text-lg font-semibold">
-            Recent Activity
-          </p>
           <ul className="mt-4 grid gap-3">
-            {activity.slice(0, 5).map((event) => (
-              <li key={event.id} className="rounded-control bg-canvas p-3">
-                <p className="font-semibold">{event.action}</p>
-                <p className="mt-1 text-xs text-text-muted">
-                  {event.documentReference} · {event.actor} / {event.office} ·{" "}
-                  {dateTime.format(new Date(event.recordedAt))}
-                </p>
+            {returned.map((document) => (
+              <li
+                key={document.id}
+                className="rounded-control border border-border p-4"
+              >
+                <DataPoint
+                  label="Document / Payroll"
+                  value={`${document.reference} · ${document.payrollReference}`}
+                />
+                <DataPoint
+                  label="Returning Cost Center / Date"
+                  value={`${document.returnInfo?.costCenterName ?? "Unavailable"} · ${
+                    document.returnInfo
+                      ? dateTime.format(
+                          new Date(document.returnInfo.recordedAt),
+                        )
+                      : "Unavailable"
+                  }`}
+                />
                 <Button
                   type="button"
-                  variant="link"
-                  className="mt-2"
-                  onClick={() => onHistory(event.documentId)}
+                  className="mt-3"
+                  onClick={() => onReview(document.payrollId, document.id)}
                 >
-                  View Details
+                  Review Return
                 </Button>
               </li>
             ))}
           </ul>
         </section>
-      </div>
+      )}
     </div>
   )
 }

@@ -61,6 +61,8 @@ export interface PayrollRecord {
   mandatoryDeductions?: number
   otherDeductions?: number
   breakdown?: PayrollBreakdown
+  workflow?: Record<string, any>
+  costCenter?: string
   locked?: boolean
   lockedAt?: string
   currentApprovalHolder?: string
@@ -221,6 +223,7 @@ const PAYROLL_SELECT_SQL = `
     st.code AS status_code,
     p.period_label,
     o.name AS office_name,
+    cc.name AS cost_center_name,
     f.code AS fund_code,
     e.id AS employee_db_id,
     e.employee_no,
@@ -232,6 +235,7 @@ const PAYROLL_SELECT_SQL = `
   FROM payrolls p
   JOIN statuses st ON st.id = p.status_id
   JOIN offices o ON o.id = p.office_id
+  JOIN cost_centers cc ON cc.id = p.cost_center_id
   JOIN funds f ON f.id = p.fund_id
   JOIN appointments a ON a.id = p.appointment_id
   JOIN employees e ON e.id = a.employee_id
@@ -245,6 +249,10 @@ function mapPayrollRow(row: any): PayrollRecord {
   const draftMeta =
     row.breakdown && typeof row.breakdown === 'object' && row.breakdown.draftMeta
       ? row.breakdown.draftMeta
+      : undefined
+  const workflow =
+    row.breakdown && typeof row.breakdown === 'object' && row.breakdown.workflow
+      ? row.breakdown.workflow
       : undefined
   const isDraft = row.status_code === 'DRAFT' && draftMeta?.stage !== 'For Approval'
   const isFinalLocked = row.status_code === 'APPROVED' || row.status_code === 'DISBURSED'
@@ -279,6 +287,8 @@ function mapPayrollRow(row: any): PayrollRecord {
     basicPay: parseFloat(row.monthly_rate || row.gross_pay) || 0,
     attendanceDeductions: parseFloat(row.late_undertime_deduction) || 0,
     breakdown: row.breakdown && Object.keys(row.breakdown).length > 0 ? row.breakdown : undefined,
+    workflow,
+    costCenter: row.cost_center_name || row.office_name || '',
     locked: isApprovalLocked,
     stage: derivedStage,
     currentApprovalHolder: isFinalLocked
@@ -684,17 +694,17 @@ export const payrollService = {
       )
 
       const existingReq = await client.query(
-        `SELECT id FROM approval_requests WHERE entity_type = 'PAYROLL' AND entity_id = $1 LIMIT 1`,
+        `SELECT id FROM approval_requests WHERE document_type = 'PAYROLL' AND entity_type = 'PAYROLL' AND entity_id = $1 ORDER BY id DESC LIMIT 1`,
         [id],
       )
       const reqBy =
         actingUserId ||
         Number((await client.query(`SELECT id FROM users ORDER BY id ASC LIMIT 1`)).rows[0].id)
+      const appPendSt = (
+        await client.query(`SELECT id FROM statuses WHERE category = 'APPROVAL' AND code = 'PENDING' LIMIT 1`)
+      ).rows[0]?.id
 
       if (existingReq.rows.length === 0) {
-        const appPendSt = (
-          await client.query(`SELECT id FROM statuses WHERE category = 'APPROVAL' AND code = 'PENDING' LIMIT 1`)
-        ).rows[0]?.id
         if (appPendSt) {
           await client.query(
             `INSERT INTO approval_requests (document_type, entity_type, entity_id, current_step, status_id, requested_by)
@@ -702,6 +712,11 @@ export const payrollService = {
             [id, appPendSt, reqBy],
           )
         }
+      } else if (appPendSt) {
+        await client.query(
+          `UPDATE approval_requests SET current_step = 1, status_id = $1, requested_by = $2 WHERE id = $3`,
+          [appPendSt, reqBy, existingReq.rows[0].id],
+        )
       }
 
       await auditService.logAction(

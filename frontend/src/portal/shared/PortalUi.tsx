@@ -297,22 +297,21 @@ export function PortalPageHeader({
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/80 pb-5">
       <div className="min-w-0 flex-1">
-        {eyebrow && (
-          <span className="inline-flex items-center rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-primary mb-2">
-            {eyebrow}
-          </span>
-        )}
+        <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-gold" aria-hidden="true" />
+          {eyebrow ?? "MSU–Naawan · Payroll Management"}
+        </p>
         <h1
           id="page-title"
           tabIndex={-1}
-          className="text-2xl sm:text-3xl font-semibold tracking-tight leading-tight text-text focus:outline-none"
+          className="text-2xl sm:text-[1.75rem] font-bold tracking-tight leading-tight text-text focus:outline-none"
         >
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-text-muted">
+          <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">
             {subtitle}
           </p>
         )}
@@ -398,7 +397,7 @@ export function PortalStatCard({
       <button
         type="button"
         onClick={onClick}
-        className="elevate rounded-card bg-surface p-5 text-left transition-colors hover:bg-info-soft/40 cursor-pointer w-full"
+        className="msu-kpi-card rounded-card bg-surface p-5 text-left hover:-translate-y-0.5 cursor-pointer w-full"
       >
         {content}
       </button>
@@ -406,7 +405,7 @@ export function PortalStatCard({
   }
 
   return (
-    <div className="elevate rounded-card bg-surface p-5">{content}</div>
+    <div className="msu-kpi-card rounded-card bg-surface p-5">{content}</div>
   )
 }
 

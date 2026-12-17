@@ -25,10 +25,22 @@ router.get(
   disbursementController.getDv,
 )
 
+router.put(
+  '/dv/:payrollId',
+  authorize('Accounting', 'Accountant', 'Office of the Chancellor', 'System Administrator'),
+  disbursementController.updateDv,
+)
+
 router.get(
   '/budget-doc/:payrollId',
-  authorize('Budget Office', 'Accounting', 'Accountant', 'Office of the Chancellor', 'System Administrator'),
+  authorize('Budget Office', 'Accounting', 'Accountant', 'Office of the Chancellor', 'Cost Center Signatory', 'System Administrator'),
   disbursementController.getBudgetDoc,
+)
+
+router.post(
+  '/budget-doc/:payrollId',
+  authorize('Budget Office', 'System Administrator'),
+  disbursementController.saveBudgetDoc,
 )
 
 router.get(

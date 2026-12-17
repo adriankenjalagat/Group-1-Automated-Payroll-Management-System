@@ -18,6 +18,7 @@ export interface BackendPayrollRecord {
   allowances?: number
   peraAllowance?: number
   breakdown?: any
+  workflow?: any
   draftMeta?: any
   stage?: string
   locked?: boolean

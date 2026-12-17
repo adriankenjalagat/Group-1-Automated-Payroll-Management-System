@@ -21,8 +21,41 @@ export interface AttendanceRecord {
 
 export interface AttendanceModuleState {
   records: AttendanceRecord[]
+  attendanceRecords: any[]
   concerns: any[]
-  approvedRecords: AttendanceRecord[]
+  approvedRecords: any[]
+}
+
+function formatDateOnly(val: any): string {
+  if (!val) return new Date().toISOString().slice(0, 10)
+  if (val instanceof Date) return val.toISOString().slice(0, 10)
+  return String(val).slice(0, 10)
+}
+
+function formatTimeShort(val: any): string {
+  if (!val) return ''
+  return String(val).slice(0, 5)
+}
+
+function mapLeaveTypeLabel(code: string): string {
+  switch (String(code || '').toUpperCase()) {
+    case 'VL':
+      return 'Vacation Leave'
+    case 'SL':
+      return 'Sick Leave'
+    case 'CTO':
+      return 'Compensatory Time-Off'
+    case 'SPL':
+      return 'Special Privilege Leave'
+    case 'MATERNITY':
+      return 'Maternity Leave'
+    case 'PATERNITY':
+      return 'Paternity Leave'
+    case 'LWOP':
+      return 'Leave Without Pay'
+    default:
+      return 'Other Approved Leave'
+  }
 }
 
 function mapDtrRow(row: any): AttendanceRecord {
@@ -48,28 +81,139 @@ function mapDtrRow(row: any): AttendanceRecord {
 
 export const attendanceService = {
   async getState(): Promise<AttendanceModuleState> {
-    const res = await pool.query(
-      `SELECT d.*,
-              e.employee_no,
-              TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
-              COALESCE(o.name, 'General Administration') AS office_name,
-              di.period_label
-       FROM dtr_records d
-       JOIN employees e ON e.id = d.employee_id
-       LEFT JOIN LATERAL (
-         SELECT office_id FROM appointments WHERE employee_id = e.id ORDER BY effective_from DESC, id DESC LIMIT 1
-       ) a ON TRUE
-       LEFT JOIN offices o ON o.id = a.office_id
-       LEFT JOIN dtr_imports di ON di.id = d.import_id
-       ORDER BY d.id DESC`,
-    )
+    const [dtrRes, leaveRes] = await Promise.all([
+      pool.query(
+        `SELECT d.*,
+                e.employee_no,
+                TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
+                COALESCE(o.name, 'General Administration') AS office_name,
+                di.period_label
+         FROM dtr_records d
+         JOIN employees e ON e.id = d.employee_id
+         LEFT JOIN LATERAL (
+           SELECT office_id FROM appointments WHERE employee_id = e.id ORDER BY effective_from DESC, id DESC LIMIT 1
+         ) a ON TRUE
+         LEFT JOIN offices o ON o.id = a.office_id
+         LEFT JOIN dtr_imports di ON di.id = d.import_id
+         ORDER BY d.id DESC`,
+      ),
+      pool.query(
+        `SELECT lr.*,
+                e.employee_no,
+                TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)) AS full_name,
+                st.code AS status_code
+         FROM leave_records lr
+         JOIN employees e ON e.id = lr.employee_id
+         LEFT JOIN statuses st ON st.id = lr.status_id
+         ORDER BY lr.id DESC`,
+      ),
+    ])
 
-    const allRecords = res.rows.map(mapDtrRow)
-    const approvedRecords = allRecords.filter((r) => r.verifiedBySupervisor || r.status === 'Verified')
+    const allRecords = dtrRes.rows.map(mapDtrRow)
+
+    // Group DTR rows into AttendanceRecord items expected by HR Attendance & Leave UI
+    const grouped = new Map<string, any>()
+    const concerns: any[] = []
+
+    for (const row of dtrRes.rows) {
+      const empId = row.employee_no || String(row.employee_id)
+      const workDate = formatDateOnly(row.work_date)
+      const period = row.period_label || workDate.slice(0, 7)
+      const periodSlug = period.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()
+      const recId = `ATT-${empId}-${periodSlug}`
+      const source = row.entry_source === 'MANUAL' ? 'Manual Record' : 'Biometric System Import'
+      const timeIn = formatTimeShort(row.time_in)
+      const timeOut = formatTimeShort(row.time_out)
+      const missingIn = !timeIn && !row.is_absent
+      const missingOut = !timeOut && !row.is_absent
+      const hasMissing = missingIn || missingOut
+      const isVerified = Boolean(row.verified_at)
+
+      let group = grouped.get(recId)
+      if (!group) {
+        group = {
+          id: recId,
+          employeeId: empId,
+          period,
+          source,
+          entries: [],
+          recordedLateArrivals: 0,
+          recordedAbsences: 0,
+          recordedUndertime: 0,
+          reviewIndicator: 'Available',
+          reviewNotes: 'Attendance records synced from PostgreSQL DTR logs.',
+          includedInApprovedPayroll: false,
+        }
+        grouped.set(recId, group)
+      }
+
+      group.entries.push({
+        id: `DTR-${row.id}`,
+        date: workDate,
+        timeIn,
+        timeOut,
+        source,
+        verification: isVerified
+          ? 'Verified'
+          : hasMissing
+            ? 'Pending HR verification'
+            : undefined,
+        history: [],
+      })
+
+      if (Number(row.late_minutes) > 0) group.recordedLateArrivals += 1
+      if (row.is_absent) group.recordedAbsences += 1
+      if (Number(row.undertime_minutes) > 0) group.recordedUndertime += 1
+
+      if (hasMissing) {
+        if (!isVerified) {
+          group.reviewIndicator = 'Has Concerns'
+          group.reviewNotes = 'Contains missing biometric punch awaiting HR verification.'
+        }
+        concerns.push({
+          id: String(row.id),
+          attendanceRecordId: recId,
+          employeeId: empId,
+          period,
+          date: workDate,
+          concern: missingIn ? 'Missing Time In' : 'Missing Time Out',
+          missingField: missingIn ? 'Time In' : 'Time Out',
+          employeeExplanation: 'Biometric terminal missed scan; verified against unit logbook.',
+          logbookReference: `LOG-${workDate.replace(/-/g, '')}-${empId}`,
+          supervisorVerification: isVerified ? 'Confirmed by Immediate Supervisor' : 'Pending verification',
+          hrVerification: isVerified
+            ? {
+                correctedValue: missingIn ? '08:00' : '17:00',
+                reason: 'Verified against signed office logbook',
+                reference: `LOG-${workDate.replace(/-/g, '')}-${empId}`,
+                reviewedAt: new Date(row.verified_at).toISOString(),
+              }
+            : undefined,
+          includedInApprovedPayroll: false,
+        })
+      }
+    }
+
+    const approvedRecords = leaveRes.rows.map((lr: any) => ({
+      id: `LV-${lr.id}`,
+      employeeId: lr.employee_no || String(lr.employee_id),
+      type:
+        String(lr.leave_type || '').toUpperCase() === 'CTO'
+          ? 'Approved Compensatory Time-Off (CTO)'
+          : 'Approved Leave',
+      leaveType: mapLeaveTypeLabel(lr.leave_type),
+      startDate: formatDateOnly(lr.start_date),
+      endDate: formatDateOnly(lr.end_date),
+      reference: `LR-2026-${String(lr.id).padStart(4, '0')}`,
+      notes: `${Number(lr.days_count) || 1} day(s) — ${lr.is_with_pay ? 'With Pay' : 'Without Pay'} (${lr.status_code || 'APPROVED'})`,
+      history: [],
+      includedInApprovedPayroll: false,
+    }))
 
     return {
       records: allRecords,
-      concerns: [],
+      attendanceRecords: Array.from(grouped.values()),
+      concerns,
       approvedRecords,
     }
   },

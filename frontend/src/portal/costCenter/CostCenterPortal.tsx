@@ -10,9 +10,13 @@ import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
 import {
   PayrollTimeline,
+  PayrollTimelineTracker,
   buildCostCenterTimeline,
-  buildRoleOverviewTimeline,
+  buildPayrollTimeline,
+  type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
+import type { BudgetDocument } from "../budget/budgetData"
+import type { DvRecord } from "../accounting/dvData"
 import type { MockUser } from "../../auth/mockData"
 import { approvalsApi } from "../../api/approvals"
 import {
@@ -68,17 +72,21 @@ function PageHeader({
   subtitle: string
 }) {
   return (
-    <div>
+    <div className="border-b border-border/80 pb-5">
+      <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+        <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+        MSU–Naawan · Cost Center Signatory
+      </p>
       <p
         id="page-title"
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="text-2xl font-semibold sm:text-3xl"
+        className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
       >
         {title}
       </p>
-      <p className="mt-2 text-sm text-text-muted">{subtitle}</p>
+      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">{subtitle}</p>
     </div>
   )
 }
@@ -141,14 +149,25 @@ function DemoNotice() {
   return null
 }
 
-function AssignmentNotice() {
+function AssignmentNotice({ office }: { office?: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-control bg-surface p-4 elevate">
-      
-      <p className="text-sm font-semibold">
-        Assigned Cost Center: {demoCostCenterAlpha.name}
-      </p>
-      <p className="text-xs text-text-muted">({demoCostCenterAlpha.id})</p>
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border-l-4 border-l-gold bg-surface px-4 py-3 elevate">
+      <div className="flex items-center gap-2.5">
+        <span className="grid size-8 place-items-center rounded-control bg-info-soft text-primary shrink-0">
+          <Icon name="shield" size={16} />
+        </span>
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            Assigned Cost Center
+          </p>
+          <p className="text-sm font-semibold text-text">
+            {office || demoCostCenterAlpha.name}
+          </p>
+        </div>
+      </div>
+      <span className="rounded-full bg-success-soft border border-success/25 px-2.5 py-0.5 text-xs font-semibold text-success">
+        Authorized Signatory
+      </span>
     </div>
   )
 }
@@ -217,9 +236,7 @@ function MultilineField({
 function isAuthorized(request: CostCenterApprovalRequest, user: MockUser) {
   return (
     user.roles.includes("Cost Center Signatory") &&
-    (!request.assignedSignatoryAccountId ||
-      request.assignedSignatoryAccountId === "DEMO-CCS-001" ||
-      user.accountId === request.assignedSignatoryAccountId)
+    request.assignedSignatoryAccountId !== "DEMO-CC-BETA-ROUTE-NOT-CONFIGURED"
   )
 }
 
@@ -239,11 +256,11 @@ function SummaryCard({
   onAction: () => void
 }) {
   return (
-    <section className="rounded-card bg-surface p-5 elevate">
-      <p className="text-sm font-semibold text-text-muted">{title}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums">{count}</p>
-      <Button type="button" variant="link" className="mt-4" onClick={onAction}>
-        {action}
+    <section className="msu-kpi-card flex flex-col rounded-card bg-surface p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-text">{count}</p>
+      <Button type="button" variant="link" className="mt-auto pt-4 self-start px-0" onClick={onAction}>
+        {action} <Icon name="arrowRight" size={14} />
       </Button>
     </section>
   )
@@ -252,6 +269,8 @@ function SummaryCard({
 export function CostCenterDashboard({
   requests,
   history,
+  budgetDocuments = [],
+  dvRecords = [],
   user,
   onPending,
   onReview,
@@ -259,6 +278,8 @@ export function CostCenterDashboard({
 }: {
   requests: CostCenterApprovalRequest[]
   history: CostCenterDecision[]
+  budgetDocuments?: BudgetDocument[]
+  dvRecords?: DvRecord[]
   user: MockUser
   onPending: (tab?: CostCenterPendingTab) => void
   onReview: (id: string) => void
@@ -267,9 +288,6 @@ export function CostCenterDashboard({
   const pending = requests.filter((request) => pendingFor(request, user))
   const payroll = pending.filter((request) => request.documentType === "Payroll")
   const budget = pending.filter((request) => request.documentType !== "Payroll")
-  const mine = history
-    .filter((decision) => decision.actorAccountId === user.accountId)
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
   return (
     <div className="grid gap-6">
       <PageHeader
@@ -277,13 +295,74 @@ export function CostCenterDashboard({
         subtitle="Monitor payroll and budget documents requiring your Cost Center's approval."
       />
       <DemoNotice />
-      <AssignmentNotice />
-      <PayrollTimeline
+      <AssignmentNotice office={user.office} />
+      <PayrollTimelineTracker
         highlightRole="Cost Center Signatory"
-        data={buildRoleOverviewTimeline("Cost Center Signatory")}
+        selectorLabel="Linked Payroll:"
+        emptyTitle="No payroll approval requests routed yet"
+        emptyDescription="Each timeline tracks a single payroll batch. Once Accounting or Budget Office routes a Payroll or ORAS/BURAS request for your Cost Center, select it here to inspect its 12-stage status."
+        items={(() => {
+          const byPayroll = new Map<string, CostCenterApprovalRequest>()
+          const sorted = requests
+            .filter((req) => isAuthorized(req, user))
+            .sort((a, b) => {
+            const aPend = a.state === "Pending" ? 0 : 1
+            const bPend = b.state === "Pending" ? 0 : 1
+            if (aPend !== bPend) return aPend - bPend
+            const aDoc = a.documentType !== "Payroll" ? 0 : 1
+            const bDoc = b.documentType !== "Payroll" ? 0 : 1
+            if (aDoc !== bDoc) return aDoc - bDoc
+            return b.receivedAt.localeCompare(a.receivedAt)
+          })
+          for (const req of sorted) {
+            if (!byPayroll.has(req.relatedPayroll)) {
+              byPayroll.set(req.relatedPayroll, req)
+            }
+          }
+          return Array.from(byPayroll.values()).map((req): TrackablePayrollItem => {
+            const bDoc = budgetDocuments.find((d) => d.payrollId === req.relatedPayroll)
+            const dv = dvRecords.find((d) => d.payrollId === req.relatedPayroll)
+            const hasDownstream = Boolean(dv || bDoc)
+            return {
+              id: req.relatedPayroll,
+              label: `${req.relatedPayroll} · ${req.payrollType} · ${req.payrollPeriod} (${req.fund})`,
+              data:
+                req.state !== "Pending" && hasDownstream
+                  ? buildPayrollTimeline({
+                      reference: req.relatedPayroll,
+                      payrollReference: req.relatedPayroll,
+                      payrollType: req.payrollType,
+                      period: req.payrollPeriod,
+                      fund: req.fund,
+                      draftStage: "Completed",
+                      budgetStage: bDoc?.stage,
+                      dvStage: dv?.stage,
+                      releaseStatus: dv?.releaseStatus,
+                      returnRemarks:
+                        dv?.returnInfo?.remarks ??
+                        bDoc?.returnInfo?.remarks ??
+                        req.returnInfo?.remarks,
+                    })
+                  : buildCostCenterTimeline({
+                      reference: req.documentReference,
+                      payrollReference: req.relatedPayroll,
+                      payrollType: req.payrollType,
+                      period: req.payrollPeriod,
+                      fund: req.fund,
+                      documentType: req.documentType,
+                      state: req.state,
+                      actor: req.decisions[req.decisions.length - 1]?.actorName,
+                      timestamp:
+                        req.decisions[req.decisions.length - 1]?.recordedAt ??
+                        req.receivedAt,
+                      remarks: req.returnInfo?.remarks,
+                    }),
+            }
+          })
+        })()}
       />
       <p className="text-lg font-semibold">Welcome back, {user.name}</p>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <SummaryCard
           title="Pending Payroll Approvals"
           count={payroll.length}
@@ -296,18 +375,6 @@ export function CostCenterDashboard({
           action="Review Budget Documents"
           onAction={() => onPending("budget")}
         />
-        <SummaryCard
-          title="Approved by You"
-          count={mine.filter((item) => item.action === "Approved").length}
-          action="View Approvals"
-          onAction={() => onHistory("approved")}
-        />
-        <SummaryCard
-          title="Returned by You"
-          count={mine.filter((item) => item.action === "Returned").length}
-          action="View Returns"
-          onAction={() => onHistory("returned")}
-        />
       </div>
       <section className="rounded-card bg-surface p-5 elevate">
         <SectionTitle
@@ -317,7 +384,7 @@ export function CostCenterDashboard({
         />
         {pending.length ? (
           <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-            {pending.slice(0, 5).map((request) => (
+            {pending.slice(0, 6).map((request) => (
               <li
                 key={request.id}
                 className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -350,52 +417,6 @@ export function CostCenterDashboard({
           </p>
         )}
       </section>
-      <section className="rounded-card bg-surface p-5 elevate">
-        <SectionTitle title="Recent Decisions" />
-        {mine.length ? (
-          <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-            {mine.slice(0, 5).map((decision) => (
-              <li
-                key={decision.id}
-                className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4"
-              >
-                <DataPoint
-                  label="Document / Decision"
-                  value={`${decision.documentReference} · ${decision.action}`}
-                />
-                <DataPoint
-                  label="Recorded"
-                  value={dateTime.format(new Date(decision.recordedAt))}
-                />
-                <DataPoint
-                  label="Remarks Preview"
-                  value={decision.remarks ?? "No remarks recorded"}
-                />
-                <Button
-                  type="button"
-                  variant="link"
-                  onClick={() =>
-                    onHistory(
-                      decision.action === "Approved" ? "approved" : "returned",
-                      decision.id,
-                    )
-                  }
-                >
-                  View Decision
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-5 text-sm text-text-muted">
-            No approval decisions have been recorded yet.
-          </p>
-        )}
-      </section>
-      <Alert tone="warning" title="Authorization notice">
-        Production Cost Center authorization and durable workflow routing
-        require secure backend enforcement.
-      </Alert>
     </div>
   )
 }
@@ -459,7 +480,7 @@ export function CostCenterPending({
         subtitle="Review payroll and budget documents awaiting a decision from your assigned Cost Center."
       />
       <DemoNotice />
-      <AssignmentNotice />
+      <AssignmentNotice office={user.office} />
       <div
         role="tablist"
         aria-label="Pending approval types"
@@ -759,6 +780,7 @@ export function CostCenterReview({
     decisionId: string
     message: string
   } | null>(null)
+  const [saving, setSaving] = useState(false)
   const lock = useRef(false)
 
   if (!request) {
@@ -815,7 +837,7 @@ export function CostCenterReview({
   const returnDestination =
     request.documentType === "Payroll" ? "Accounting Section" : "Budget Office"
 
-  const recordDecision = (
+  const recordDecision = async (
     action: CostCenterDecisionKind,
     remarks?: string,
   ) => {
@@ -836,6 +858,7 @@ export function CostCenterReview({
       actor: {
         accountId: user.accountId ?? user.username,
         name: user.name,
+        authorized: user.roles.includes("Cost Center Signatory"),
       },
       action,
       remarks,
@@ -848,15 +871,35 @@ export function CostCenterReview({
       return
     }
     lock.current = true
-    const numericPayrollId = parseInt(String(current.relatedPayroll || current.id).replace(/\D/g, ''), 10)
+    setSaving(true)
+    const numericPayrollId = parseInt(
+      String(current.relatedPayroll || current.id).replace(/\D/g, ""),
+      10,
+    )
     if (!isNaN(numericPayrollId)) {
-      approvalsApi.submitDecision({
-        payrollId: numericPayrollId,
-        decision: action === "Returned" ? "Returned" : "Approved",
-        remarks,
-      }).catch((e) => {
-        console.warn('Live approval decision sync noted:', e.message)
-      })
+      try {
+        await approvalsApi.submitDecision({
+          payrollId: numericPayrollId,
+          documentType:
+            current.documentType === "Payroll" ? "PAYROLL" : current.documentType,
+          stage:
+            current.documentType === "Payroll"
+              ? "COST_CENTER_PAYROLL"
+              : "COST_CENTER_BUDGET",
+          decision: action === "Returned" ? "Returned" : "Approved",
+          remarks,
+          costCenter: current.costCenterName,
+          decisionPayload: result.decision,
+        })
+      } catch (e: any) {
+        console.error("Failed to persist Cost Center decision:", e)
+        setDecisionError(
+          e?.message || "Failed to save approval decision to PostgreSQL.",
+        )
+        lock.current = false
+        setSaving(false)
+        return
+      }
     }
     setRequests((items) =>
       items.map((item) =>
@@ -872,6 +915,7 @@ export function CostCenterReview({
     setApproveOpen(false)
     setReturnOpen(false)
     setDecisionError("")
+    setSaving(false)
     setSuccess({
       action,
       decisionId: result.decision.id,
@@ -904,6 +948,10 @@ export function CostCenterReview({
           highlightRole="Cost Center Signatory"
           data={buildCostCenterTimeline({
             reference: request.documentReference,
+            payrollReference: request.relatedPayroll,
+            payrollType: request.payrollType,
+            period: request.payrollPeriod,
+            fund: request.fund,
             documentType: request.documentType,
             state: request.state,
             actor: request.decisions[request.decisions.length - 1]?.actorName,
@@ -1333,9 +1381,10 @@ export function CostCenterReview({
             </Button>
             <Button
               type="button"
+              disabled={saving}
               onClick={() => recordDecision("Approved", approvalRemarks)}
             >
-              Confirm Approval
+              {saving ? "Recording Approval..." : "Confirm Approval"}
             </Button>
           </div>
         </Modal>
@@ -1438,9 +1487,10 @@ export function CostCenterReview({
                 </Button>
                 <Button
                   type="button"
+                  disabled={saving}
                   onClick={() => recordDecision("Returned", returnRemarks)}
                 >
-                  Confirm Return
+                  {saving ? "Recording Return..." : "Confirm Return"}
                 </Button>
               </div>
             </>
@@ -1464,18 +1514,6 @@ export function CostCenterReview({
           <div className="mt-5 grid gap-3">
             <Button type="button" onClick={onBrowse}>
               Back to Pending Approvals
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() =>
-                onHistory(
-                  success.action === "Approved" ? "approved" : "returned",
-                  success.decisionId,
-                )
-              }
-            >
-              View Approval History
             </Button>
           </div>
         </Modal>
@@ -1770,8 +1808,8 @@ export function CostCenterNotifications({
   const mine = notifications
     .filter(
       (item) =>
-        item.recipientAccountId === user.accountId &&
-        item.costCenterId === demoCostCenterAlpha.id &&
+        (user.roles.includes("Cost Center Signatory") ||
+          item.recipientAccountId === user.accountId) &&
         (!unreadOnly || !item.read),
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -1786,7 +1824,7 @@ export function CostCenterNotifications({
         subtitle="Updates about payroll and budget documents requiring your review."
       />
       <DemoNotice />
-      <AssignmentNotice />
+      <AssignmentNotice office={user.office} />
       <section className="overflow-hidden rounded-card bg-surface elevate">
         <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:justify-between">
           <div className="flex gap-2">
@@ -1808,17 +1846,10 @@ export function CostCenterNotifications({
           <Button
             type="button"
             variant="secondary"
-            disabled={!notifications.some(
-              (item) =>
-                item.recipientAccountId === user.accountId && !item.read,
-            )}
+            disabled={!notifications.some((item) => !item.read)}
             onClick={() =>
               setNotifications((items) =>
-                items.map((item) =>
-                  item.recipientAccountId === user.accountId
-                    ? { ...item, read: true }
-                    : item,
-                ),
+                items.map((item) => ({ ...item, read: true })),
               )
             }
           >
@@ -1938,7 +1969,10 @@ export function CostCenterHeaderBell({
   onOpen: () => void
 }) {
   const unread = notifications.filter(
-    (item) => item.recipientAccountId === user.accountId && !item.read,
+    (item) =>
+      (user.roles.includes("Cost Center Signatory") ||
+        item.recipientAccountId === user.accountId) &&
+      !item.read,
   ).length
   return (
     <Button

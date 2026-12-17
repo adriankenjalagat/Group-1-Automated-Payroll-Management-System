@@ -19,6 +19,8 @@ import type { MockUser, Role } from "./mockData"
 import { AdminPortal } from "../admin/AdminPortal"
 import { RolePortal } from "../portal/RolePortal"
 import type { PortalRole } from "../portal/roles"
+// DEV-ONLY: Delete this import and `<DevUserSwitcher />` below (plus frontend/src/dev/DevUserSwitcher.tsx) before production
+import { DevUserSwitcher } from "../dev/DevUserSwitcher"
 
 type View =
   | "signIn"
@@ -87,6 +89,7 @@ export function AuthFlow() {
   const [user, setUser] = useState<MockUser | null>(initial.user)
   const [role, setRole] = useState<Role>(initial.role)
   const [sessionNotice, setSessionNotice] = useState("")
+  const [switchNonce, setSwitchNonce] = useState(0)
 
   useEffect(() => {
     document.getElementById("view-title")?.focus()
@@ -152,6 +155,7 @@ export function AuthFlow() {
   function signedIn(u: MockUser) {
     setSessionNotice("")
     setUser(u)
+    setSwitchNonce((n) => n + 1)
     if (u.roles.length > 1) return setView("workspace")
     setRole(u.roles[0])
     setView(
@@ -159,11 +163,22 @@ export function AuthFlow() {
     )
   }
 
+  // DEV-ONLY: Remove before production
+  const devSwitcher = import.meta.env.DEV ? (
+    <DevUserSwitcher
+      currentUser={user}
+      onSwitchUser={signedIn}
+      onSignOut={signOut}
+    />
+  ) : null
+
   if (view === "adminPortal" && user) {
     return (
       <AdminPortal
+        key={`${user.username}-${switchNonce}`}
         user={user}
         onSignOut={signOut}
+        headerExtra={devSwitcher}
       />
     )
   }
@@ -174,15 +189,26 @@ export function AuthFlow() {
     ) as PortalRole
     return (
       <RolePortal
+        key={`${user.username}-${switchNonce}`}
         user={user}
         initialRole={start}
         onSignOut={signOut}
+        headerLeftOfBell={devSwitcher}
       />
     )
   }
 
   return (
-    <AuthShell>
+    <>
+      {import.meta.env.DEV && (
+        <DevUserSwitcher
+          floating
+          currentUser={user}
+          onSwitchUser={signedIn}
+          onSignOut={signOut}
+        />
+      )}
+      <AuthShell>
       <div key={view}>
         {view === "signIn" && (
           <SignIn onForgot={() => setView("forgot")} onSuccess={signedIn} sessionMessage={sessionNotice} />
@@ -279,5 +305,6 @@ export function AuthFlow() {
         )}
       </div>
     </AuthShell>
+    </>
   )
 }

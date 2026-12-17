@@ -925,15 +925,18 @@ export function AttendanceLeave({
   return (
     <>
       <div className="grid gap-6 font-sans">
-        <div>
-          <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">Attendance &amp; Leave</p>
-          <p className="mt-2 text-sm leading-relaxed text-text-muted">Review employee attendance, resolve attendance concerns, and record approved leave and travel.</p>
-          
+        <div className="border-b border-border/80 pb-5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Human Resource Office
+          </p>
+          <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-bold tracking-tight leading-tight sm:text-[1.75rem] text-text">Attendance &amp; Leave</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">Review employee attendance, resolve attendance concerns, and record approved leave and travel.</p>
         </div>
 
         {notice && (
           <div className="flex items-start justify-between gap-3">
-            <div className="flex-1"><Alert tone="success" title="Local demonstration update">{notice}</Alert></div>
+            <div className="flex-1"><Alert tone="success" title="Attendance updated">{notice}</Alert></div>
             <Button type="button" variant="link" onClick={() => setNotice('')}>Dismiss</Button>
           </div>
         )}
@@ -973,7 +976,7 @@ export function AttendanceLeave({
               {tab === 'attendance' && <>
                 <SelectField label="Employee Classification" value={classification} onChange={(event) => setClassification(event.target.value)} placeholder="All classifications"><option value="Faculty">Faculty</option><option value="Staff">Staff</option></SelectField>
                 <SelectField label="Payroll Period" value={period} onChange={(event) => setPeriod(event.target.value)} placeholder="All periods">{periods.map((item) => <option key={item} value={item}>{item}</option>)}</SelectField>
-                <SelectField label="Attendance Source" value={source} onChange={(event) => setSource(event.target.value)} placeholder="All sources"><option value="Biometric System Import">MyWork Demonstration Import</option><option value="Manual Record">Manual Record</option></SelectField>
+                <SelectField label="Attendance Source" value={source} onChange={(event) => setSource(event.target.value)} placeholder="All sources"><option value="Biometric System Import">Biometric System Import</option><option value="Manual Record">Manual Record</option></SelectField>
               </>}
               {tab === 'concerns' && <>
                 <SelectField label="Payroll Period" value={period} onChange={(event) => setPeriod(event.target.value)} placeholder="All periods">{periods.map((item) => <option key={item} value={item}>{item}</option>)}</SelectField>
