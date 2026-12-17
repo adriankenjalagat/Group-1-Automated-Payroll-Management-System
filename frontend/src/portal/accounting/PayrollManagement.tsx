@@ -2709,17 +2709,21 @@ export function PayrollManagement({
   }
   return (
     <div className="grid gap-6 font-sans">
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <section className="flex flex-col gap-4 border-b border-border/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Accounting Office
+          </p>
           <p
             id="page-title"
             role="heading"
             aria-level={1}
-            className="text-2xl font-semibold sm:text-3xl"
+            className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
           >
             Payroll Management
           </p>
-          <p className="mt-2 text-sm text-text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
             Create, compute, review, and prepare employee payroll drafts for
             approval.
           </p>

@@ -46,7 +46,11 @@ export const approvalsApi = {
     payrollId: number | string
     decision: 'Approved' | 'Rejected' | 'Returned'
     remarks?: string
-  }): Promise<{ message: string; step?: any }> => {
+    costCenter?: string
+    documentType?: 'PAYROLL' | 'ORAS' | 'BURAS' | 'DV'
+    stage?: 'COST_CENTER_PAYROLL' | 'COST_CENTER_BUDGET' | 'ACCOUNTANT' | 'CHANCELLOR'
+    decisionPayload?: Record<string, any>
+  }): Promise<{ message: string; step?: any; nextStage?: string; readyForDv?: boolean; workflow?: any }> => {
     return apiClient.post('/approvals/decision', payload)
   },
 }

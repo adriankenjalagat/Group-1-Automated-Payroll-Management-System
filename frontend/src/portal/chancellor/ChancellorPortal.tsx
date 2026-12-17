@@ -6,8 +6,9 @@ import type { MockUser } from "../../auth/mockData"
 import { approvalsApi } from "../../api/approvals"
 import {
   PayrollTimeline,
+  PayrollTimelineTracker,
   buildDvTimeline,
-  buildRoleOverviewTimeline,
+  type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
 import { OfficialDisbursementVoucherForm } from "../shared/msuTemplates"
 import type {
@@ -47,17 +48,21 @@ function PageHeader({
   subtitle: string
 }) {
   return (
-    <div>
+    <div className="border-b border-border/80 pb-5">
+      <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+        <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+        MSU–Naawan · Office of the Chancellor
+      </p>
       <p
         id="page-title"
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="text-2xl font-semibold sm:text-3xl"
+        className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
       >
         {title}
       </p>
-      <p className="mt-2 text-sm leading-relaxed text-text-muted">{subtitle}</p>
+      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">{subtitle}</p>
     </div>
   )
 }
@@ -252,6 +257,7 @@ function ReviewWorkspace({
     decisionId: string
     bundle?: DownstreamDocumentBundle
   } | null>(null)
+  const [saving, setSaving] = useState(false)
   const lock = useRef(false)
   const approval = accountantApproval(record)
   const checks = reconciliation(record)
@@ -265,7 +271,7 @@ function ReviewWorkspace({
       : record.amount - record.payrollSnapshot.netPay
 
   const current = () => records.find((item) => item.id === record.id)
-  const recordDecision = (
+  const recordDecision = async (
     action: "Approved" | "Returned",
     remarks?: string,
   ) => {
@@ -293,15 +299,33 @@ function ReviewWorkspace({
       return
     }
     lock.current = true
-    const numericPayrollId = parseInt(String(latest.payrollId || latest.id).replace(/\D/g, ''), 10)
+    setSaving(true)
+    const numericPayrollId = parseInt(
+      String(latest.payrollId || latest.id).replace(/\D/g, ""),
+      10,
+    )
     if (!isNaN(numericPayrollId)) {
-      approvalsApi.submitDecision({
-        payrollId: numericPayrollId,
-        decision: action === "Returned" ? "Returned" : "Approved",
-        remarks,
-      }).catch((e) => {
-        console.warn('Live chancellor approval decision sync noted:', e.message)
-      })
+      try {
+        await approvalsApi.submitDecision({
+          payrollId: numericPayrollId,
+          documentType: "DV",
+          stage: "CHANCELLOR",
+          decision: action === "Returned" ? "Returned" : "Approved",
+          remarks,
+          decisionPayload: {
+            ...result.decision,
+            bundle: result.bundle,
+          },
+        })
+      } catch (e: any) {
+        console.error("Failed to persist Chancellor DV decision:", e)
+        setDecisionError(
+          e?.message || "Failed to persist Chancellor approval decision.",
+        )
+        lock.current = false
+        setSaving(false)
+        return
+      }
     }
     setRecords((items) =>
       items.map((item) => (item.id === latest.id ? result.record : item)),
@@ -309,6 +333,7 @@ function ReviewWorkspace({
     setApproveOpen(false)
     setReturnOpen(false)
     setDecisionError("")
+    setSaving(false)
     setSuccess({
       action,
       decisionId: result.decision.id,
@@ -695,9 +720,10 @@ function ReviewWorkspace({
             </Button>
             <Button
               type="button"
+              disabled={saving}
               onClick={() => recordDecision("Approved", approvalRemarks)}
             >
-              Confirm Approval
+              {saving ? "Recording Approval..." : "Confirm Approval"}
             </Button>
           </div>
         </Modal>
@@ -794,9 +820,10 @@ function ReviewWorkspace({
                 </Button>
                 <Button
                   type="button"
+                  disabled={saving}
                   onClick={() => recordDecision("Returned", returnRemarks)}
                 >
-                  Confirm Return
+                  {saving ? "Recording Return..." : "Confirm Return"}
                 </Button>
               </div>
             </>
@@ -832,18 +859,7 @@ function ReviewWorkspace({
             <p className="mt-4 text-sm">{success.bundle.issue}</p>
           )}
           <div className="mt-5 grid gap-3">
-            <Button
-              type="button"
-              onClick={() =>
-                onHistory(
-                  success.action === "Approved" ? "approved" : "returned",
-                  success.decisionId,
-                )
-              }
-            >
-              View Decision History
-            </Button>
-            <Button type="button" variant="secondary" onClick={onNext}>
+            <Button type="button" onClick={onNext}>
               Review Next DV
             </Button>
             <Button type="button" variant="secondary" onClick={onDashboard}>
@@ -916,22 +932,25 @@ export function ChancellorDvReview({
     <div className="grid gap-6">
       <PageHeader
         title="Disbursement Voucher Review"
-        subtitle="Review Disbursement Vouchers forwarded by the Accountant and record your decision."
+        subtitle="Review Accountant-certified Disbursement Vouchers and record final Chancellor approval."
       />
-      <Alert tone="info" title="Chancellor review eligibility">
-        Only DVs that completed the required Accountant approval stage are
-        eligible for Chancellor review.
-      </Alert>
       <DemoNotice />
       {selected && (
         <PayrollTimeline
           highlightRole="Office of the Chancellor"
           data={buildDvTimeline({
             reference: selected.id,
+            payrollReference: selected.payrollId,
+            payrollType: selected.payrollTypeName,
+            period: selected.period,
+            fund: selected.fund,
             stage: selected.stage,
             releaseStatus: selected.releaseStatus,
             preparedAt: selected.generatedAt,
             forwardedAt: selected.forwardedAt,
+            chancellorApprovedAt: selected.chancellorDecisions?.find(
+              (d) => d.action === "Approved",
+            )?.recordedAt,
             returnRemarks: selected.returnInfo?.remarks,
           })}
         />
@@ -1552,11 +1571,11 @@ function SummaryCard({
   onAction: () => void
 }) {
   return (
-    <section className="rounded-card bg-surface p-5 elevate">
-      <p className="text-sm font-semibold text-text-muted">{title}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums">{count}</p>
-      <Button type="button" variant="link" className="mt-4" onClick={onAction}>
-        {action}
+    <section className="msu-kpi-card flex flex-col rounded-card bg-surface p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-text">{count}</p>
+      <Button type="button" variant="link" className="mt-auto pt-4 self-start px-0" onClick={onAction}>
+        {action} <Icon name="arrowRight" size={14} />
       </Button>
     </section>
   )
@@ -1574,74 +1593,96 @@ export function ChancellorDashboard({
   onHistory: (tab?: ChancellorHistoryTab, decisionId?: string) => void
 }) {
   const pending = records.filter(pendingForChancellor)
-  const allDecisions = decisions(records)
-  const approved = allDecisions.filter(
-    ({ decision }) => decision.action === "Approved",
-  )
-  const returned = allDecisions.filter(
-    ({ decision }) => decision.action === "Returned",
-  )
   const cashier = records.filter(
     (record) =>
       record.downstreamBundle?.state === "Ready for Cashier" &&
       record.releaseStatus !== "Released",
   )
-  const recent = [...allDecisions].sort((a, b) =>
-    b.decision.recordedAt.localeCompare(a.decision.recordedAt),
-  )
   return (
     <div className="grid gap-6">
       <PageHeader
         title="Office of the Chancellor Dashboard"
-        subtitle="Review pending Disbursement Vouchers and monitor your recent decisions."
+        subtitle={`Welcome back, ${user.name}. Review pending Disbursement Vouchers and monitor your recent approvals.`}
       />
       <DemoNotice />
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-lg font-semibold">Welcome back, {user.name}</p>
-        
-      </div>
-      <PayrollTimeline
+      <PayrollTimelineTracker
         highlightRole="Office of the Chancellor"
-        data={buildRoleOverviewTimeline("Office of the Chancellor")}
+        emptyTitle="No Disbursement Vouchers routed to Chancellor yet"
+        emptyDescription="Payrolls certified by the Accountant for final Chancellor approval will appear here as individual timelines."
+        items={records
+          .filter(
+            (record) =>
+              pendingForChancellor(record) ||
+              record.stage === "DV Approved" ||
+              (record.chancellorDecisions?.length ?? 0) > 0,
+          )
+          .sort((a, b) => {
+            const aPend = pendingForChancellor(a) ? 0 : 1
+            const bPend = pendingForChancellor(b) ? 0 : 1
+            if (aPend !== bPend) return aPend - bPend
+            return (
+              b.receivedByChancellorAt ??
+              b.forwardedAt ??
+              b.generatedAt ??
+              ""
+            ).localeCompare(
+              a.receivedByChancellorAt ??
+                a.forwardedAt ??
+                a.generatedAt ??
+                "",
+            )
+          })
+          .map((record): TrackablePayrollItem => ({
+            id: record.id,
+            label: `${record.payrollId} (${record.id}) · ${record.payrollTypeName} · ${record.period} (${record.fund})`,
+            data: buildDvTimeline({
+              reference: record.id,
+              payrollReference: record.payrollId,
+              payrollType: record.payrollTypeName,
+              period: record.period,
+              fund: record.fund,
+              stage: record.stage,
+              releaseStatus: record.releaseStatus,
+              preparedAt: record.generatedAt,
+              forwardedAt: record.forwardedAt,
+              chancellorApprovedAt: record.chancellorDecisions?.find(
+                (d) => d.action === "Approved",
+              )?.recordedAt,
+              returnRemarks: record.returnInfo?.remarks,
+            }),
+          }))}
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <SummaryCard
           title="Pending DV Reviews"
           count={pending.length}
-          action="Review Pending DVs"
+          action="Open DV Review"
           onAction={() => onReview()}
         />
         <SummaryCard
-          title="Approved by You"
-          count={approved.length}
-          action="View Approvals"
-          onAction={() => onHistory("approved")}
-        />
-        <SummaryCard
-          title="Returned by You"
-          count={returned.length}
-          action="View Returns"
-          onAction={() => onHistory("returned")}
-        />
-        <SummaryCard
-          title="Awaiting Cashier Processing"
+          title="Routed to Cashier"
           count={cashier.length}
-          action="View Approved DVs"
-          onAction={() => onHistory("approved")}
+          action="Review DVs"
+          onAction={() => onReview()}
         />
       </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-card bg-surface p-5 elevate">
+      <section className="rounded-card bg-surface p-5 elevate">
+        <div className="flex items-center justify-between gap-3">
           <p role="heading" aria-level={2} className="text-lg font-semibold">
-            Disbursement Vouchers Awaiting Your Decision
+            Disbursement Vouchers Awaiting Final Approval
           </p>
-          {pending.length ? (
-            <ul className="mt-4 grid gap-3">
-              {pending.slice(0, 5).map((record) => (
-                <li
-                  key={record.id}
-                  className="rounded-control border border-border p-4"
-                >
+          <Button type="button" variant="link" onClick={() => onReview()}>
+            View All <Icon name="arrowRight" size={14} />
+          </Button>
+        </div>
+        {pending.length ? (
+          <ul className="mt-4 grid gap-3">
+            {pending.slice(0, 6).map((record) => (
+              <li
+                key={record.id}
+                className="flex flex-col gap-3 rounded-control border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="grid gap-3 sm:grid-cols-3 sm:gap-6">
                   <DataPoint
                     label="DV / Payroll Type"
                     value={`${record.id} · ${record.payrollTypeName}`}
@@ -1664,68 +1705,23 @@ export function ChancellorDashboard({
                         : "Not recorded"
                     }
                   />
-                  <Button
-                    type="button"
-                    className="mt-3"
-                    onClick={() => onReview(record.id)}
-                  >
-                    Review DV
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm text-text-muted">
-              No Disbursement Vouchers currently require your review.
-            </p>
-          )}
-        </section>
-        <section className="rounded-card bg-surface p-5 elevate">
-          <p role="heading" aria-level={2} className="text-lg font-semibold">
-            Recent DV Decisions
+                </div>
+                <Button
+                  type="button"
+                  className="shrink-0"
+                  onClick={() => onReview(record.id)}
+                >
+                  Review DV
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-4 text-sm text-text-muted">
+            No Disbursement Vouchers currently require your final approval.
           </p>
-          {recent.length ? (
-            <ul className="mt-4 grid gap-3">
-              {recent.slice(0, 5).map(({ record, decision }) => (
-                <li key={decision.id} className="rounded-control bg-canvas p-4">
-                  <p className="font-semibold">
-                    {record.id} · {decision.action}
-                  </p>
-                  <p className="mt-1 text-xs text-text-muted">
-                    {dateTime.format(new Date(decision.recordedAt))}
-                  </p>
-                  {decision.remarks && (
-                    <p className="mt-2 text-sm">{decision.remarks}</p>
-                  )}
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="mt-2"
-                    onClick={() =>
-                      onHistory(
-                        decision.action === "Approved"
-                          ? "approved"
-                          : "returned",
-                        decision.id,
-                      )
-                    }
-                  >
-                    View Details
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm text-text-muted">
-              No Chancellor decisions have been recorded.
-            </p>
-          )}
-        </section>
-      </div>
-      <Alert tone="warning" title="Release remains a Cashier action">
-        Chancellor approval does not mark payroll Released and does not publish
-        employee payslips.
-      </Alert>
+        )}
+      </section>
     </div>
   )
 }

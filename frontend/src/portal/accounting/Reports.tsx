@@ -1886,26 +1886,24 @@ export function Reports({
   return (
     <>
       <div className="grid gap-6 font-sans">
-        <div>
+        <div className="border-b border-border/80 pb-5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Accounting Office
+          </p>
           <p
             id="page-title"
             role="heading"
             aria-level={1}
-            className="text-2xl font-semibold sm:text-3xl"
+            className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
           >
             Reports
           </p>
-          <p className="mt-2 text-sm text-text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
             View payroll registers, deduction summaries, employee payroll
             history, and approval processing information.
           </p>
         </div>
-        <Alert tone="info" title="Report availability">
-          Report availability depends on the payroll&apos;s recorded processing
-          stage. Draft information is not an officially finalized payroll
-          report.
-        </Alert>
-
         <div
           role="tablist"
           aria-label="Accounting report categories"

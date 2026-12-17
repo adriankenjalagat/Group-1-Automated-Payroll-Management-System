@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   employeesApi,
   submissionsApi,
@@ -15,7 +15,7 @@ import {
   type DocumentRequirementItem,
 } from "../api/payrollRequirements"
 import logo from "../assets/logo.png"
-import { Button, Icon } from "../MsuPayroll"
+import { Icon } from "../MsuPayroll"
 import { type MockUser } from "../auth/mockData"
 import { Avatar, SelectField, usePopover } from "../admin/ui"
 import { MyAccount, profileFor } from "../account/MyAccount"
@@ -32,6 +32,7 @@ import {
 import {
   budgetDocToDvRecord,
   costCenterPayrollToBudgetPayroll,
+  hydrateStages6To12FromPayrolls,
   payrollDraftToCostCenterRequest,
   submissionToVerification,
 } from "./shared/workflowHandoffs"
@@ -222,10 +223,12 @@ export function RolePortal({
   user,
   initialRole,
   onSignOut,
+  headerLeftOfBell,
 }: {
   user: MockUser
   initialRole: PortalRole
   onSignOut: () => void
+  headerLeftOfBell?: ReactNode
 }) {
   const [dark, setDark] = useTheme()
   const [role, setRole] = useState<PortalRole>(initialRole)
@@ -604,7 +607,36 @@ export function RolePortal({
     payslipsApi
       .getAll()
       .then((data) => {
-        if (data && data.length) setPublishedPayslips(data)
+        if (data && data.length) {
+          setPublishedPayslips(data)
+          const readSet = getReadNoticeIds(user.username)
+          const payslipNotices = data
+            .filter((ps) => ps.releaseStatus === "Released")
+            .map((ps) => {
+              const id = `${ps.id}-EMP-PAYSLIP`
+              return {
+                id,
+                title: "Payroll Released — Payslip Available",
+                message: `Payroll for ${ps.period} (${ps.payrollType}) has been released by the Cashier Office. Your official payslip is now available in My Payslips.`,
+                date: ps.releaseDate || new Date().toISOString().slice(0, 10),
+                time: "Released",
+                read: readSet.has(id),
+                icon: "mail" as const,
+                tone: "success" as const,
+                destination: "payslips" as const,
+                actionLabel: "View Payslip" as const,
+              }
+            })
+          if (payslipNotices.length > 0) {
+            setEmployeeNotifications((prev) => {
+              const existingIds = new Set(prev.map((n) => n.id))
+              return [
+                ...payslipNotices.filter((n) => !existingIds.has(n.id)),
+                ...prev,
+              ]
+            })
+          }
+        }
       })
       .catch((err) => console.warn("Could not load payslips from API:", err))
 
@@ -645,99 +677,172 @@ export function RolePortal({
         .getAll()
         .then((data) => {
           if (data && data.length) {
-            const liveDrafts: PayrollDraft[] = data.map((p) => {
-              const draftMeta = (p as any).breakdown?.draftMeta
-              const basic = Number(p.basicPay) || 0
-              const gross = Number(p.grossPay) || basic
-              const deductions = Number(p.deductions) || 0
-              const resolvedTypeId =
-                draftMeta?.payrollTypeId || p.payrollTypeId || "general-payroll"
-              const resolvedTypeName =
-                draftMeta?.payrollTypeName ||
-                p.payrollTypeName ||
-                `${p.department || "General"} Payroll`
-              const resolvedFund = (draftMeta?.fundSource ||
-                p.fundSource ||
-                "F01") as any
-              const fallbackRow: PayrollRow = {
-                employeeId: String(p.employeeId || `EMP-${p.id}`),
-                employeeName: p.employeeName || `Employee ${p.id}`,
-                classification: resolvedTypeId.includes("faculty")
-                  ? "Faculty"
-                  : "Staff",
-                employmentType: "Permanent",
-                office: p.department || "General",
-                payrollTypeId: resolvedTypeId,
-                payrollTypeName: resolvedTypeName,
-                fund: resolvedFund,
-                payBasis: "Monthly",
-                sourceSubmissionId: `SUB-${p.id}`,
-                sourceTransmittalId: `TR-${p.id}`,
-                applicableRate: basic,
-                verifiedDaysWorked: 22,
-                attendanceSummary: "Verified attendance from PostgreSQL records",
-                approvedAbsenceSummary: "None",
-                basicPay: basic,
-                adjustments: [],
-                deductions:
-                  deductions > 0
-                    ? [
-                        {
-                          id: `DED-${p.id}`,
-                          name: "Standard Deductions",
-                          basis: "Mandatory Contributions & Tax",
-                          amount: deductions,
-                          explanation:
-                            "Calculated mandatory statutory deductions and withholding tax.",
-                        },
-                      ]
-                    : [],
-                calculationStatus: "Computed",
-                computationExplanation: `Basic: ₱${basic.toLocaleString()} - Deductions: ₱${deductions.toLocaleString()} = Net: ₱${(gross - deductions).toLocaleString()}`,
-              }
-              const stage = (draftMeta?.stage ||
-                (p.status === "Draft"
-                  ? "Draft"
-                  : p.status === "Approved"
-                    ? "Completed"
-                    : p.status === "Rejected" || (p.status as string) === "Returned"
-                      ? "Returned"
-                      : "For Approval")) as any
-              return {
-                id: `PAY-DB-${p.id}`,
-                payrollTypeId: resolvedTypeId,
-                payrollTypeName: resolvedTypeName,
-                fund: resolvedFund,
-                period: p.period || "November 2026",
-                periodStart: draftMeta?.periodStart || "2026-11-01",
-                periodEnd: draftMeta?.periodEnd || "2026-11-30",
-                rows:
-                  Array.isArray(draftMeta?.rows) && draftMeta.rows.length > 0
-                    ? draftMeta.rows
-                    : [fallbackRow],
-                includedSubmissionIds: Array.isArray(
-                  draftMeta?.includedSubmissionIds,
-                )
-                  ? draftMeta.includedSubmissionIds
-                  : [`SUB-${p.id}`],
-                exceptions: [],
-                stage,
-                approvalRouteConfigured: true,
-                createdBy: draftMeta?.createdBy || "PostgreSQL Database",
-                createdAt: p.createdAt || "2026-11-01T08:00:00+08:00",
-                updatedAt: p.updatedAt || "2026-11-01T08:00:00+08:00",
-                locked: stage === "Draft" ? false : Boolean(p.locked ?? true),
-                computationVersion: Number(p.computationVersion) || 1,
-                corrections: [],
-                approvalHistory: Array.isArray(draftMeta?.approvalHistory)
-                  ? draftMeta.approvalHistory
-                  : [],
-              }
+            const readSet = getReadNoticeIds(user.username)
+            const hydrated = hydrateStages6To12FromPayrolls(data, {
+              username: user.username,
+              readNoticeIds: readSet,
             })
+
             setPayrollDrafts((prev) => [
-              ...liveDrafts,
+              ...hydrated.payrollDrafts,
               ...prev.filter((d) => !d.id.startsWith("PAY-DB-")),
             ])
+
+            setCostCenterRequests((prev) => {
+              const liveIds = new Set(
+                hydrated.costCenterRequests.map((r) => r.id),
+              )
+              return [
+                ...hydrated.costCenterRequests,
+                ...prev.filter(
+                  (r) =>
+                    !liveIds.has(r.id) && !r.relatedPayroll.startsWith("PAY-DB-"),
+                ),
+              ]
+            })
+
+            setCostCenterHistory((prev) => {
+              const liveIds = new Set(
+                hydrated.costCenterHistory.map((h) => h.id),
+              )
+              return [
+                ...hydrated.costCenterHistory,
+                ...prev.filter((h) => !liveIds.has(h.id)),
+              ]
+            })
+
+            if (hydrated.costCenterNotifications.length > 0) {
+              setCostCenterNotifications((prev) => {
+                const existingIds = new Set(prev.map((n) => n.id))
+                return [
+                  ...hydrated.costCenterNotifications.filter(
+                    (n) => !existingIds.has(n.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
+
+            setBudgetPayrolls((prev) => {
+              const liveIds = new Set(hydrated.budgetPayrolls.map((p) => p.id))
+              return [
+                ...hydrated.budgetPayrolls,
+                ...prev.filter(
+                  (p) => !liveIds.has(p.id) && !p.id.startsWith("PAY-DB-"),
+                ),
+              ]
+            })
+
+            setBudgetDocuments((prev) => {
+              const liveIds = new Set(hydrated.budgetDocuments.map((d) => d.id))
+              return [
+                ...hydrated.budgetDocuments,
+                ...prev.filter(
+                  (d) =>
+                    !liveIds.has(d.id) && !d.payrollId.startsWith("PAY-DB-"),
+                ),
+              ]
+            })
+
+            if (hydrated.budgetNotifications.length > 0) {
+              setBudgetNotifications((prev) => {
+                const existingIds = new Set(prev.map((n) => n.id))
+                return [
+                  ...hydrated.budgetNotifications.filter(
+                    (n) => !existingIds.has(n.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
+
+            setDvRecords((prev) => {
+              const liveIds = new Set(hydrated.dvRecords.map((dv) => dv.id))
+              return [
+                ...hydrated.dvRecords,
+                ...prev.filter(
+                  (dv) =>
+                    !liveIds.has(dv.id) && !dv.payrollId.startsWith("PAY-DB-"),
+                ),
+              ]
+            })
+
+            if (hydrated.accountingNotifications.length > 0) {
+              setAccountingNotifications((prev) => {
+                const existingIds = new Set(prev.map((n) => n.id))
+                return [
+                  ...hydrated.accountingNotifications.filter(
+                    (n) => !existingIds.has(n.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
+
+            if (hydrated.accountantNotifications.length > 0) {
+              setAccountantNotifications((prev) => {
+                const existingIds = new Set(prev.map((n) => n.id))
+                return [
+                  ...hydrated.accountantNotifications.filter(
+                    (n) => !existingIds.has(n.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
+
+            if (hydrated.chancellorNotifications.length > 0) {
+              setChancellorNotifications((prev) => {
+                const existingIds = new Set(prev.map((n) => n.id))
+                return [
+                  ...hydrated.chancellorNotifications.filter(
+                    (n) => !existingIds.has(n.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
+
+            if (hydrated.cashierPayrolls.length > 0) {
+              for (const cp of hydrated.cashierPayrolls) {
+                if (cp.bundleId) knownCashierHandoffs.current.add(cp.bundleId)
+              }
+              setCashierPayrolls((prev) => {
+                const liveIds = new Set(
+                  hydrated.cashierPayrolls.map((c) => c.id),
+                )
+                return [
+                  ...hydrated.cashierPayrolls,
+                  ...prev.filter(
+                    (c) => !liveIds.has(c.id) && !c.id.startsWith("PAY-DB-"),
+                  ),
+                ]
+              })
+            }
+
+            if (hydrated.cashierAuditEvents.length > 0) {
+              setCashierAuditEvents((prev) => {
+                const existingIds = new Set(prev.map((a) => a.id))
+                return [
+                  ...hydrated.cashierAuditEvents.filter(
+                    (a) => !existingIds.has(a.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
+
+            if (hydrated.cashierNotifications.length > 0) {
+              setCashierNotifications((prev) => {
+                const existingIds = new Set(prev.map((n) => n.id))
+                return [
+                  ...hydrated.cashierNotifications.filter(
+                    (n) => !existingIds.has(n.id),
+                  ),
+                  ...prev,
+                ]
+              })
+            }
           }
         })
         .catch((err) => console.warn("Could not load payrolls from API:", err))
@@ -755,7 +860,7 @@ export function RolePortal({
             )
             setDvRecords((prev) =>
               prev.map((dv) => {
-                const pId = dv.payrollId.replace(/^(PR|PAY)-/, "")
+                const pId = dv.payrollId.replace(/^(PR|PAY-DB|PAY)-/, "")
                 if (releasedPayrollIds.has(pId)) {
                   return { ...dv, releaseStatus: "Released" }
                 }
@@ -766,7 +871,7 @@ export function RolePortal({
         })
         .catch((err) => console.warn("Could not load disbursements from API:", err))
     }
-  }, [role, user.roles])
+  }, [role, user.roles, user.username])
 
   // The signed-in employee is the HR record linked to this account, or a user account with assigned payroll types.
   const linkedHrEmployee =
@@ -1102,7 +1207,7 @@ export function RolePortal({
         return [
           {
             id: `${record.id}-ACCOUNTANT-NOTICE-${forwardedAt}`,
-            recipientUsername: "accountant.demo",
+            recipientUsername: user.username || "accountant.demo",
             relatedDvId: record.id,
             relatedPayrollId: record.payrollId,
             title: record.returnInfo ? "DV Resubmitted" : "New DV for Review",
@@ -1847,7 +1952,7 @@ export function RolePortal({
     decisionId?: string,
   ) => {
     setCostCenterHistoryContext({ tab, decisionId })
-    setPageId("history")
+    setPageId("pending")
     if (window.innerWidth < 1024) setMenu(false)
   }
 
@@ -1870,7 +1975,7 @@ export function RolePortal({
     tab: BudgetTrackingTab = "all",
   ) => {
     setBudgetTrackingContext({ tab, documentId })
-    setPageId("tracking")
+    setPageId("approved")
     if (window.innerWidth < 1024) setMenu(false)
   }
 
@@ -1879,7 +1984,7 @@ export function RolePortal({
     tab: BudgetHistoryTab = "all",
   ) => {
     setBudgetHistoryContext({ tab, documentId })
-    setPageId("history")
+    setPageId("approved")
     if (window.innerWidth < 1024) setMenu(false)
   }
 
@@ -1894,7 +1999,7 @@ export function RolePortal({
     decisionId?: string,
   ) => {
     setChancellorHistoryContext({ tab, decisionId })
-    setPageId("history")
+    setPageId("dv")
     if (window.innerWidth < 1024) setMenu(false)
   }
 
@@ -2009,7 +2114,7 @@ export function RolePortal({
     )
   }
 
-  const releasePayroll = (
+  const releasePayroll = async (
     selected: CashierPayroll,
     acknowledgments: {
       documentsReviewed: boolean
@@ -2017,10 +2122,14 @@ export function RolePortal({
       landBankHandledExternally: boolean
     },
     confirmed: boolean,
-  ): { ok: true; releasedBy: string; releasedAt: string } | {
-    ok: false
-    error: string
-  } => {
+    meta?: { adaReference?: string; channel?: string },
+  ): Promise<
+    | { ok: true; releasedBy: string; releasedAt: string }
+    | {
+        ok: false
+        error: string
+      }
+  > => {
     const latest = cashierPayrolls.find((item) => item.id === selected.id)
     if (!latest)
       return {
@@ -2032,7 +2141,9 @@ export function RolePortal({
       actor: {
         id: user.accountId ?? user.username,
         name: user.name,
-        authorized: user.roles.includes("Cashier"),
+        authorized:
+          user.roles.includes("Cashier") ||
+          user.roles.includes("System Administrator"),
       },
       acknowledgments,
       confirmed,
@@ -2040,11 +2151,25 @@ export function RolePortal({
     })
     if (!result.ok) return result
 
-    const numericPayrollId = parseInt(String(selected.id).replace(/\D/g, ''), 10)
+    const numericPayrollId = parseInt(String(selected.id).replace(/\D/g, ""), 10)
     if (!isNaN(numericPayrollId)) {
-      disbursementApi.release(numericPayrollId).catch((e) => {
-        console.warn('Live disbursement release sync noted:', e.message)
-      })
+      try {
+        await disbursementApi.release(numericPayrollId, {
+          adaAdcaNumber: meta?.adaReference,
+          method: meta?.channel || "ADA",
+          releaseEvent: result.event,
+          auditEvent: result.audit,
+          acknowledgments,
+        })
+      } catch (e: any) {
+        console.error("Failed to persist disbursement release:", e)
+        return {
+          ok: false,
+          error:
+            e?.message ||
+            "Failed to release payroll and publish payslips in PostgreSQL.",
+        }
+      }
     }
 
     setCashierPayrolls((items) =>
@@ -2175,28 +2300,36 @@ export function RolePortal({
             />
             <aside
               aria-label="Menu"
-              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface flex flex-col pt-[env(safe-area-inset-top)] border-r border-border overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:max-w-none"
+              className="on-dark absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-[#0f2342] text-white flex flex-col pt-[env(safe-area-inset-top)] border-r border-white/10 shadow-xl overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-[17rem] lg:max-w-none print:hidden"
             >
-              <div className="flex items-center gap-3 h-16 pl-5 pr-4 shrink-0 border-b border-border">
-                <img
-                  src={logo}
-                  alt="Mindanao State University at Naawan seal"
-                  className="size-9 shrink-0"
-                />
+              <div className="h-[3px] w-full msu-gold-stripe shrink-0" aria-hidden="true" />
+              <div className="flex items-center gap-3 px-4 py-4 shrink-0 border-b border-white/10">
+                <span className="rounded-full bg-white/10 p-1 ring-2 ring-[#e5b74a]/45 shrink-0 shadow-sm">
+                  <img
+                    src={logo}
+                    alt="Mindanao State University at Naawan seal"
+                    className="size-9 shrink-0"
+                  />
+                </span>
                 <div className="min-w-0 leading-tight">
-                  <p className="font-semibold">MSU–Naawan</p>
-                  <p className="text-xs text-text-muted truncate">
-                    {portalName[role]} portal
+                  <p className="font-bold text-[15px] tracking-tight text-white">
+                    MSU–Naawan
+                  </p>
+                  <p className="text-[11px] font-medium text-[#e5b74a] truncate mt-0.5">
+                    {portalName[role]} Portal
                   </p>
                 </div>
               </div>
-              <div className="px-4 py-4 overflow-y-auto">
+              <div className="px-3 py-4 overflow-y-auto flex-1">
+                <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                  Navigation
+                </p>
                 <nav
                   aria-label={`${portalName[role]} portal`}
                   className="grid gap-1"
                 >
                   {items
-                    .filter((n) => n.id !== "notifications")
+                    .filter((n) => !n.hiddenInNav && n.id !== "notifications")
                     .map((n) => {
                     const active = n.id === current.id
                     return (
@@ -2206,61 +2339,77 @@ export function RolePortal({
                         onClick={() => go(n.id)}
                         aria-current={active ? "page" : undefined}
                         className={clsx(
-                          "flex items-center gap-3 min-h-11 py-1.5 px-3 rounded-control text-sm cursor-pointer transition-colors",
+                          "flex items-center gap-3 min-h-10.5 py-2 px-3 rounded-control text-[13.5px] cursor-pointer transition-all border-l-[3px]",
                           active
-                            ? "bg-accent text-on-accent font-semibold"
-                            : "text-text-muted hover:bg-info-soft hover:text-text font-medium",
+                            ? "bg-white/12 text-white font-semibold border-[#e5b74a] shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]"
+                            : "border-transparent text-slate-300 hover:bg-white/[0.07] hover:text-white font-medium",
                         )}
                       >
-                        <Icon name={n.icon} size={20} className="shrink-0" />
-                        <span className="flex-1 text-left">{n.label}</span>
+                        <Icon
+                          name={n.icon}
+                          size={18}
+                          className={clsx(
+                            "shrink-0",
+                            active ? "text-[#e5b74a]" : "text-slate-400",
+                          )}
+                        />
+                        <span className="flex-1 text-left truncate">{n.label}</span>
                       </button>
                     )
                   })}
                 </nav>
               </div>
-              <div className="mt-auto">
-                <div className="border-t border-border px-5 py-4">
-                  <p className="text-xs uppercase tracking-wider font-semibold text-text-muted">Access Level</p>
-                  <p className="mt-1 text-sm font-semibold text-text">{portalName[role]}</p>
-                  <p className="text-xs text-text-muted truncate">{user.office}</p>
+              <div className="mt-auto p-3 border-t border-white/10 grid gap-2.5 bg-[#0b1b34]/70">
+                <div className="rounded-control bg-white/[0.06] border border-white/10 px-3.5 py-3">
+                  <p className="text-[10px] uppercase tracking-[0.11em] font-bold text-[#e5b74a]">
+                    Authorized Office
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-white truncate">
+                    {portalName[role]}
+                  </p>
+                  <p className="text-[11px] text-slate-300/80 truncate mt-0.5">
+                    {user.office}
+                  </p>
                 </div>
 
-                <div className="border-t border-border px-4 py-3">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={onSignOut}
-                    className="min-h-11 w-full justify-start gap-3 rounded-control border-0 px-3 py-1.5 text-sm font-medium text-text-muted shadow-none hover:bg-info-soft hover:text-text"
-                  >
-                    <Icon name="logout" size={20} className="shrink-0" />
-                    <span className="flex-1 text-left">Sign Out</span>
-                  </Button>
-                </div>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="flex items-center gap-2.5 h-10 w-full rounded-control border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Icon name="logout" size={16} className="shrink-0 text-slate-400" />
+                  <span className="flex-1 text-left">Sign Out</span>
+                </button>
               </div>
             </aside>
           </div>
         )}
 
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="sticky top-0 z-20 bg-surface/90 backdrop-blur border-b border-border pt-[env(safe-area-inset-top)]">
-            <div className="h-16 px-3 sm:px-6 flex items-center gap-2">
+          <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur-md border-b border-border shadow-[0_1px_2px_rgb(15_35_66/0.04)] pt-[env(safe-area-inset-top)] print:hidden">
+            <div className="h-16 px-3 sm:px-6 flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setMenu((m) => !m)}
                 aria-label={menu ? "Hide menu" : "Show menu"}
                 aria-expanded={menu}
-                className="size-10 grid place-items-center rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer"
+                className="size-9.5 grid place-items-center rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer transition-colors"
               >
-                <Icon name="menu" size={20} />
+                <Icon name="menu" size={19} />
               </button>
-              <p className="flex-1 min-w-0 text-sm sm:text-base font-semibold truncate text-text">
-                {portalName[role]}
-                <span className="hidden sm:inline text-text-muted font-normal">
-                  {" "}
-                  / {onAccount ? "My Account" : current.label}
+              <div className="flex-1 min-w-0 flex items-center gap-2">
+                <span className="hidden md:inline-flex items-center rounded-md bg-info-soft border border-primary/15 px-2 py-0.5 text-[11px] font-bold tracking-tight text-primary shrink-0">
+                  MSU–Naawan
                 </span>
-              </p>
+                <p className="min-w-0 text-sm sm:text-[15px] font-semibold truncate text-text">
+                  {portalName[role]}
+                  <span className="hidden sm:inline text-text-muted font-normal">
+                    {" "}
+                    / {onAccount ? "My Account" : current.label}
+                  </span>
+                </p>
+              </div>
+              {headerLeftOfBell}
               {(() => {
                 const recent =
                   role === "Employee"
@@ -2322,7 +2471,18 @@ export function RolePortal({
                               description: n.description,
                               createdAt: n.createdAt,
                               read: n.read,
-                              onAction: () => go("notifications"),
+                              onAction: () => {
+                                persistReadNoticeIds(user.username, [n.id])
+                                setAccountingNotifications((prev) =>
+                                  prev.map((item) =>
+                                    item.id === n.id
+                                      ? { ...item, read: true }
+                                      : item,
+                                  ),
+                                )
+                                if (/DV/i.test(n.title)) go("vouchers")
+                                else go("management")
+                              },
                             }))
                           : role === "Accountant"
                             ? accountantNotifications
@@ -2333,7 +2493,17 @@ export function RolePortal({
                                   description: n.description,
                                   createdAt: n.createdAt,
                                   read: n.read,
-                                  onAction: () => go("notifications"),
+                                  onAction: () => {
+                                    persistReadNoticeIds(user.username, [n.id])
+                                    setAccountantNotifications((prev) =>
+                                      prev.map((item) =>
+                                        item.id === n.id
+                                          ? { ...item, read: true }
+                                          : item,
+                                      ),
+                                    )
+                                    openAccountantReview(n.relatedDvId)
+                                  },
                                 }))
                             : role === "Cost Center Signatory"
                               ? costCenterNotifications.map((n) => ({
@@ -2342,7 +2512,17 @@ export function RolePortal({
                                   description: n.description,
                                   createdAt: n.createdAt,
                                   read: n.read,
-                                  onAction: () => go("notifications"),
+                                  onAction: () => {
+                                    persistReadNoticeIds(user.username, [n.id])
+                                    setCostCenterNotifications((prev) =>
+                                      prev.map((item) =>
+                                        item.id === n.id
+                                          ? { ...item, read: true }
+                                          : item,
+                                      ),
+                                    )
+                                    openCostCenterReview(n.requestId)
+                                  },
                                 }))
                               : role === "Budget Office"
                                 ? budgetNotifications.map((n) => ({
@@ -2351,7 +2531,23 @@ export function RolePortal({
                                     description: n.description,
                                     createdAt: n.createdAt,
                                     read: n.read,
-                                    onAction: () => go("notifications"),
+                                    onAction: () => {
+                                      persistReadNoticeIds(user.username, [n.id])
+                                      setBudgetNotifications((prev) =>
+                                        prev.map((item) =>
+                                          item.id === n.id
+                                            ? { ...item, read: true }
+                                            : item,
+                                        ),
+                                      )
+                                      if (n.action === "prepare" && n.payrollId) {
+                                        openBudgetPreparation(n.payrollId)
+                                      } else if (n.documentId) {
+                                        openBudgetTracking(n.documentId)
+                                      } else {
+                                        openBudgetApproved("awaiting")
+                                      }
+                                    },
                                   }))
                                 : role === "Office of the Chancellor"
                                   ? chancellorNotifications.map((n) => ({
@@ -2360,7 +2556,17 @@ export function RolePortal({
                                       description: n.description,
                                       createdAt: n.createdAt,
                                       read: n.read,
-                                      onAction: () => go("notifications"),
+                                      onAction: () => {
+                                        persistReadNoticeIds(user.username, [n.id])
+                                        setChancellorNotifications((prev) =>
+                                          prev.map((item) =>
+                                            item.id === n.id
+                                              ? { ...item, read: true }
+                                              : item,
+                                          ),
+                                        )
+                                        openChancellorReview(n.dvId)
+                                      },
                                     }))
                                   : cashierNotifications.map((n) => ({
                                       id: n.id,
@@ -2368,7 +2574,18 @@ export function RolePortal({
                                       description: n.description,
                                       createdAt: n.createdAt,
                                       read: n.read,
-                                      onAction: () => go("notifications"),
+                                      onAction: () => {
+                                        persistReadNoticeIds(user.username, [n.id])
+                                        setCashierNotifications((prev) =>
+                                          prev.map((item) =>
+                                            item.id === n.id
+                                              ? { ...item, read: true }
+                                              : item,
+                                          ),
+                                        )
+                                        setCashierSelectedPayrollId(n.payrollId)
+                                        go("payroll-release")
+                                      },
                                     }))
 
                 const handleMarkAll = () => {
@@ -2545,6 +2762,7 @@ export function RolePortal({
                 <SubmissionStatus
                   submissions={mySubmissions}
                   selectedId={statusSubmissionId}
+                  payslipRecords={publishedPayslips}
                   onBack={() => go("submissions")}
                   onOpenDetails={(id) => {
                     setDetailSubmissionId(id)
@@ -2628,6 +2846,8 @@ export function RolePortal({
                 <CostCenterDashboard
                   requests={costCenterRequests}
                   history={costCenterHistory}
+                  budgetDocuments={budgetDocuments}
+                  dvRecords={dvRecords}
                   user={user}
                   onPending={openCostCenterPending}
                   onReview={openCostCenterReview}
@@ -2679,6 +2899,7 @@ export function RolePortal({
                   payrolls={budgetPayrolls}
                   documents={budgetDocuments}
                   costCenterRequests={costCenterRequests}
+                  dvRecords={dvRecords}
                   user={user}
                   onApproved={openBudgetApproved}
                   onPrepare={openBudgetPreparation}
@@ -2813,6 +3034,9 @@ export function RolePortal({
                   submissions={verificationSubmissions}
                   attendance={attendanceState}
                   transmittals={transmittalRecords}
+                  payrollDrafts={payrollDrafts}
+                  budgetDocuments={budgetDocuments}
+                  dvRecords={dvRecords}
                   onNavigate={goHr}
                 />
               ) : role === "Accountant" && current.id === "dashboard" ? (
@@ -2908,6 +3132,7 @@ export function RolePortal({
                 <AccountingDashboard
                   user={user.name}
                   drafts={payrollDrafts}
+                  budgetDocuments={budgetDocuments}
                   dvRecords={dvRecords}
                   historicalBatches={historicalImportBatches}
                   onCreateDraft={() =>
@@ -3027,6 +3252,14 @@ export function RolePortal({
               )}
             </div>
           </main>
+          <footer className="border-t border-border/70 bg-surface/60 px-4 sm:px-6 lg:px-8 py-3 text-[11px] text-text-muted flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <span>
+              Mindanao State University at Naawan · Automated Payroll Management System
+            </span>
+            <span className="font-medium">
+              {portalName[role]} Portal · {user.office}
+            </span>
+          </footer>
         </div>
       </div>
     </div>

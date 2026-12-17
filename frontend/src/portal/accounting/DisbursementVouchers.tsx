@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag } from "../../admin/ui"
+import { disbursementApi } from "../../api/disbursement"
 import {
   dvTotals,
   type DvEvent,
@@ -189,7 +190,7 @@ function validationFor(record: DvRecord) {
       label: "DV amount reconciles with the approved payroll snapshot",
       state:
         record.amount !== null &&
-        record.amount === record.payrollSnapshot.netPay
+        Math.abs(record.amount - record.payrollSnapshot.netPay) < 0.01
           ? "Passed"
           : record.amount === null
             ? "Configuration Required"
@@ -197,29 +198,29 @@ function validationFor(record: DvRecord) {
       detail:
         record.amount === null
           ? "Amount unavailable — configuration required."
-          : record.amount === record.payrollSnapshot.netPay
+          : Math.abs(record.amount - record.payrollSnapshot.netPay) < 0.01
             ? `${peso.format(record.amount)} reconciles with the stored net payroll snapshot.`
             : "The voucher amount does not reconcile with the related approved payroll total.",
       blocking:
         record.amount === null ||
-        record.amount !== record.payrollSnapshot.netPay,
+        Math.abs(record.amount - record.payrollSnapshot.netPay) >= 0.01,
     },
     {
       id: "journal",
       label: "Journal entry data is configured and balanced",
       state: !record.journalConfigurationReference
         ? "Configuration Required"
-        : totals.debit === totals.credit && totals.debit > 0
+        : Math.abs(totals.debit - totals.credit) < 0.01 && totals.debit > 0
           ? "Passed"
           : "Needs Review",
       detail: !record.journalConfigurationReference
         ? "Journal entry generation requires confirmed accounting configuration."
-        : totals.debit === totals.credit && totals.debit > 0
-          ? `Demonstration debit and credit totals both equal ${peso.format(totals.debit)}. No official account assignment is claimed.`
-          : "Demonstration journal totals do not balance.",
+        : Math.abs(totals.debit - totals.credit) < 0.01 && totals.debit > 0
+          ? `Debit and credit totals both equal ${peso.format(totals.debit)}.`
+          : "Journal totals do not balance.",
       blocking:
         !record.journalConfigurationReference ||
-        totals.debit !== totals.credit ||
+        Math.abs(totals.debit - totals.credit) >= 0.01 ||
         totals.debit <= 0,
     },
     {
@@ -387,10 +388,17 @@ function ProgressDialog({
           highlightRole="Accounting"
           data={buildDvTimeline({
             reference: record.id,
+            payrollReference: record.payrollId,
+            payrollType: record.payrollTypeName,
+            period: record.period,
+            fund: record.fund,
             stage: record.stage,
             releaseStatus: record.releaseStatus,
             preparedAt: record.generatedAt,
             forwardedAt: record.forwardedAt,
+            chancellorApprovedAt: record.chancellorDecisions?.find(
+              (d) => d.action === "Approved",
+            )?.recordedAt,
             returnRemarks: record.returnInfo?.remarks,
           })}
         />
@@ -683,6 +691,7 @@ export function DisbursementVouchers({
   const [confirmForward, setConfirmForward] = useState(false)
   const [previewOfficialDv, setPreviewOfficialDv] = useState(false)
   const [notice, setNotice] = useState("")
+  const [saving, setSaving] = useState(false)
 
   const selected = records.find((record) => record.id === selectedId)
   const tabRecords = records.filter((record) =>
@@ -746,71 +755,107 @@ export function DisbursementVouchers({
     )
     setNotice(message)
   }
-  const markChecked = () => {
-    if (!selected) return
+  const markChecked = async () => {
+    if (!selected || saving) return
     const validation = validationFor(selected)
     if (!validation.valid) return
+    setSaving(true)
     const now = new Date().toISOString()
-    const next: DvRecord = {
-      ...selected,
-      stage: "Checked — Ready to Forward",
-      currentHolder: "Accounting Section",
-      checkedBy: user,
-      checkedAt: now,
-      events: [
-        ...selected.events,
-        {
-          id: `DEMO-DV-CHECK-${Date.now()}`,
-          at: now,
-          office: "Accounting Section",
-          user,
-          action: "Marked DV as checked in the local demonstration",
-          remarks:
-            "Accounting reviewed the available references. No official certification or signature occurred.",
-        },
-      ],
+    try {
+      const numericPayrollId = parseInt(
+        String(selected.payrollId).replace(/\D/g, ""),
+        10,
+      )
+      if (!isNaN(numericPayrollId)) {
+        await disbursementApi.updateDv(numericPayrollId, {
+          action: "CHECK",
+        })
+      }
+      const next: DvRecord = {
+        ...selected,
+        stage: "Checked — Ready to Forward",
+        currentHolder: "Accounting Section",
+        checkedBy: user,
+        checkedAt: now,
+        events: [
+          ...selected.events,
+          {
+            id: `DV-CHECK-${Date.now()}`,
+            at: now,
+            office: "Accounting Section",
+            user,
+            action: "Marked DV as checked",
+            remarks:
+              "Accounting reviewed the Disbursement Voucher and supporting documents.",
+          },
+        ],
+      }
+      updateRecord(
+        next,
+        `${selected.id} was marked checked and saved. It is now ready to forward to the Accountant.`,
+      )
+      setConfirmCheck(false)
+    } catch (err: any) {
+      console.error("Failed to mark DV as checked:", err)
+      setNotice(err?.message || "Failed to save DV checked status.")
+    } finally {
+      setSaving(false)
     }
-    updateRecord(
-      next,
-      `${selected.id} was marked checked locally and is now eligible for forwarding.`,
-    )
-    setConfirmCheck(false)
   }
-  const forward = () => {
-    if (!selected || !selected.checkedAt) return
+  const forward = async () => {
+    if (!selected || !selected.checkedAt || saving) return
     if (
       selected.stage === "Awaiting Accountant Review" ||
       selected.stage === "Awaiting Chancellor Review"
     )
       return
     if (!selected.accountantRouteConfigured) return
+    setSaving(true)
     const now = new Date().toISOString()
-    const next: DvRecord = {
-      ...selected,
-      stage: "Awaiting Accountant Review",
-      currentHolder: "Accountant",
-      forwardedAt: now,
-      activeRoutingInstance: `${selected.id}-ACCOUNTANT-ROUTE-${Date.now()}`,
-      events: [
-        ...selected.events,
-        {
-          id: `DEMO-DV-FORWARD-${Date.now()}`,
-          at: now,
-          office: "Accounting Section",
-          user,
-          action: "Forwarded locally to Accountant",
-          remarks:
-            "Frontend workflow event only. No document was delivered to a real office.",
-        },
-      ],
+    const routing = `${selected.id}-ACCOUNTANT-ROUTE-${Date.now()}`
+    try {
+      const numericPayrollId = parseInt(
+        String(selected.payrollId).replace(/\D/g, ""),
+        10,
+      )
+      if (!isNaN(numericPayrollId)) {
+        await disbursementApi.updateDv(numericPayrollId, {
+          action: "FORWARD_ACCOUNTANT",
+          activeRoutingInstance: routing,
+        })
+      }
+      const next: DvRecord = {
+        ...selected,
+        stage: "Awaiting Accountant Review",
+        currentHolder: "Accountant",
+        forwardedAt: now,
+        activeRoutingInstance: routing,
+        events: [
+          ...selected.events,
+          {
+            id: `DV-FORWARD-${Date.now()}`,
+            at: now,
+            office: "Accounting Section",
+            user,
+            action: "Forwarded DV to Accountant",
+            remarks:
+              "Checked Disbursement Voucher forwarded for Accountant certification.",
+          },
+        ],
+      }
+      updateRecord(
+        next,
+        `${selected.id} was forwarded to the Accountant for certification.`,
+      )
+      setConfirmForward(false)
+      closeDetail()
+      setTab("approval")
+    } catch (err: any) {
+      console.error("Failed to forward DV to Accountant:", err)
+      setNotice(err?.message || "Failed to forward DV to Accountant.")
+    } finally {
+      setSaving(false)
     }
-    updateRecord(
-      next,
-      `${selected.id} was forwarded locally to the Accountant workflow.`,
-    )
-    setConfirmForward(false)
-    closeDetail()
-    setTab("approval")
   }
   const historyRecord = records.find((record) => record.id === historyId)
   const progressRecord = records.find((record) => record.id === progressId)
@@ -869,13 +914,8 @@ export function DisbursementVouchers({
               </span>
             </div>
           </div>
-          <Alert tone="info" title={selected.fixtureLabel}>
-            This self-contained scenario is isolated from incomplete payroll
-            drafts. No official university DV, journal entry, signature, or
-            approval was generated.
-          </Alert>
           {notice && (
-            <Alert tone="success" title="Local DV workflow updated">
+            <Alert tone="success" title="Disbursement Voucher updated">
               {notice}
             </Alert>
           )}
@@ -973,14 +1013,6 @@ export function DisbursementVouchers({
                   value={selected.releaseStatus ?? "Not Released"}
                 />
               </dl>
-              <div className="mt-5">
-                <Alert tone="warning" title="Official form fields unavailable">
-                  Payee wording, account classifications, responsibility center
-                  codes, official form identifiers, certifications, signatories,
-                  and signature dates require confirmed production
-                  configuration.
-                </Alert>
-              </div>
             </section>
           )}
 
@@ -1098,13 +1130,6 @@ export function DisbursementVouchers({
                   View Approval History
                 </Button>
               </div>
-              <div className="mt-5">
-                <Alert tone="info" title="Original document notice">
-                  Electronic attachments support the workflow. Original paper
-                  documents remain the official records under the documented
-                  procedure.
-                </Alert>
-              </div>
             </section>
           )}
 
@@ -1116,12 +1141,6 @@ export function DisbursementVouchers({
               />
               {selected.journalConfigurationReference ? (
                 <>
-                  <Alert tone="warning" title="Demonstration mapping only">
-                    The entries below show aggregate balancing behavior for this
-                    payroll record. No official account code,
-                    chart-of-accounts classification, or journal assignment is
-                    represented.
-                  </Alert>
                   <div className="mt-4 overflow-hidden rounded-control border border-border">
                     <div className="hidden grid-cols-[1.4fr_1fr_0.7fr_0.7fr_1fr] gap-3 bg-canvas p-3 text-xs font-semibold text-text-muted sm:grid">
                       <span>Entry Description</span>
@@ -1224,13 +1243,6 @@ export function DisbursementVouchers({
                 </dl>
               </div>
               <div className="mt-5">
-                <Alert tone="info" title="Payment File Readiness">
-                  Bank-account readiness data is not available in the current
-                  isolated local records. No missing-account count or account
-                  number has been invented, and payment is not implied.
-                </Alert>
-              </div>
-              <div className="mt-5">
                 <SectionTitle title="Review History" />
                 <ul className="mt-3 grid gap-2">
                   {selected.events.map((event) => (
@@ -1257,7 +1269,7 @@ export function DisbursementVouchers({
               <div>
                 <p className="font-semibold">Accounting Review Actions</p>
                 <p className="mt-1 text-sm text-text-muted">
-                  Actions update shared local DV state only.
+                  Verify voucher details and supporting documents before forwarding to the Accountant.
                 </p>
               </div>
               <div className="flex flex-wrap flex-col gap-2 sm:flex-row">
@@ -1397,8 +1409,8 @@ export function DisbursementVouchers({
               >
                 Cancel
               </Button>
-              <Button type="button" onClick={markChecked}>
-                Confirm Checked
+              <Button type="button" disabled={saving} onClick={markChecked}>
+                {saving ? "Saving..." : "Confirm Checked"}
               </Button>
             </div>
           </Modal>
@@ -1433,8 +1445,8 @@ export function DisbursementVouchers({
               >
                 Cancel
               </Button>
-              <Button type="button" onClick={forward}>
-                Confirm Forwarding
+              <Button type="button" disabled={saving} onClick={forward}>
+                {saving ? "Forwarding..." : "Confirm Forwarding"}
               </Button>
             </div>
           </Modal>
@@ -1458,25 +1470,24 @@ export function DisbursementVouchers({
   return (
     <>
       <div className="grid gap-6 font-sans">
-        <div>
+        <div className="border-b border-border/80 pb-5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Accounting Office
+          </p>
           <p
             id="page-title"
             role="heading"
             aria-level={1}
-            className="text-2xl font-semibold sm:text-3xl"
+            className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
           >
             Disbursement Vouchers
           </p>
-          <p className="mt-2 text-sm text-text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
             Review payroll disbursement vouchers, verify supporting documents,
             and forward checked vouchers for approval.
           </p>
         </div>
-        <Alert tone="info" title="Approval responsibilities remain separate">
-          Disbursement Vouchers become available when the required payroll and
-          ORAS/BURAS approvals are complete. Accountant and Chancellor approvals
-          are performed by their respective offices.
-        </Alert>
         {notice && (
           <Alert tone="success" title="Local DV workflow updated">
             {notice}

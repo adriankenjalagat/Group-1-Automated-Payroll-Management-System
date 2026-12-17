@@ -5,8 +5,9 @@ import { Modal, SelectField, Tag, usePopover } from "../../admin/ui"
 import type { MockUser } from "../../auth/mockData"
 import {
   PayrollTimeline,
+  PayrollTimelineTracker,
   buildCashierTimeline,
-  buildRoleOverviewTimeline,
+  type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
 import { OfficialAdaForm, OfficialPayrollForm } from "../shared/msuTemplates"
 import {
@@ -34,17 +35,21 @@ const dateTime = new Intl.DateTimeFormat("en-PH", {
 
 function PageHeader({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <div>
+    <div className="border-b border-border/80 pb-5">
+      <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+        <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+        MSU–Naawan · Cashier Office
+      </p>
       <p
         id="page-title"
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="text-2xl font-semibold sm:text-3xl"
+        className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
       >
         {title}
       </p>
-      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-text-muted">
+      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">
         {subtitle}
       </p>
     </div>
@@ -113,7 +118,7 @@ function SummaryCard({
       type="button"
       variant="secondary"
       onClick={onClick}
-      className="group h-auto min-h-36 w-full items-stretch rounded-card border-0 bg-surface p-5 text-left elevate hover:bg-surface"
+      className="group msu-kpi-card h-auto min-h-36 w-full items-stretch rounded-card bg-surface p-5 text-left hover:-translate-y-0.5 hover:bg-surface"
     >
       <span className="flex w-full flex-col">
         <span className="flex items-start justify-between gap-4">
@@ -148,57 +153,66 @@ function Dashboard({
   const ready = records.filter(
     (item) => item.processingState === "Ready for Release",
   )
-  const attention = records.filter(
-    (item) => item.processingState === "Requires Attention",
-  )
   const released = records.filter((item) => item.processingState === "Released")
-  const missing = records.reduce(
-    (sum, item) => sum + excludedEmployees(item).length,
-    0,
-  )
   return (
     <div className="grid gap-6">
       <PageHeader
         title="Cashier Dashboard"
-        subtitle="Review Chancellor-approved payrolls, generated documents, release readiness, exceptions, and recorded release activity."
+        subtitle="Preview official generated payroll documents and mark Chancellor-approved payrolls as Released."
       />
       <DemoNotice />
-      <PayrollTimeline
+      <PayrollTimelineTracker
         highlightRole="Cashier"
-        data={buildRoleOverviewTimeline("Cashier")}
+        selectorLabel="Linked Payroll:"
+        emptyTitle="No Chancellor-approved payrolls ready for release yet"
+        emptyDescription="Each timeline tracks one Chancellor-approved payroll batch. Once a DV receives final Chancellor approval, select that payroll here to monitor its release status."
+        items={[...records]
+          .sort((a, b) => {
+            const aReady = a.processingState === "Ready for Release" ? 0 : 1
+            const bReady = b.processingState === "Ready for Release" ? 0 : 1
+            if (aReady !== bReady) return aReady - bReady
+            return b.chancellorApprovedAt.localeCompare(a.chancellorApprovedAt)
+          })
+          .map((record): TrackablePayrollItem => ({
+            id: record.id,
+            label: `${record.id} · ${record.payrollType} · ${record.period} (${record.fund}) — ${record.processingState}`,
+            data: buildCashierTimeline({
+              reference: record.id,
+              payrollReference: record.id,
+              payrollType: record.payrollType,
+              period: record.period,
+              fund: record.fund,
+              processingState: record.processingState,
+              chancellorApprovedAt: record.chancellorApprovedAt,
+              releasedAt: record.releaseEvent?.releasedAt,
+              releasedBy: record.releaseEvent?.cashierName,
+            }),
+          }))}
       />
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-3">
         <SummaryCard
           label="Ready for Release"
           value={ready.length}
-          note="Eligible after review"
+          note="Open Payroll Release to confirm & release"
           icon="check"
           tone="bg-success-soft text-success"
           onClick={() => onNavigate("payroll-release")}
         />
         <SummaryCard
-          label="Requires Attention"
-          value={attention.length}
-          note="Release safeguards active"
-          icon="alert"
-          tone="bg-warning-soft text-warning"
-          onClick={() => onNavigate("payroll-release")}
+          label="Generated Documents"
+          value={records.length}
+          note="Preview official MSU–Naawan Payroll Form"
+          icon="clock"
+          tone="bg-info-soft text-primary"
+          onClick={() => onNavigate("generated-documents")}
         />
         <SummaryCard
           label="Released Payrolls"
           value={released.length}
-          note="Documents locked"
-          icon="clock"
+          note="Payslips published to employees"
+          icon="check"
           tone="bg-info-soft text-primary"
-          onClick={() => onNavigate("release-history")}
-        />
-        <SummaryCard
-          label="Employees Missing Bank Accounts"
-          value={missing}
-          note="Read-only follow-up list"
-          icon="users"
-          tone="bg-danger-soft text-danger"
-          onClick={() => onNavigate("missing-bank-accounts")}
+          onClick={() => onNavigate("payroll-release")}
         />
       </section>
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
@@ -391,7 +405,8 @@ function ReleaseConfirmation({
   onConfirm: (
     acknowledgments: Acknowledgments,
     confirmed: boolean,
-  ) => ReleaseResult
+    meta?: { adaReference?: string; channel?: string },
+  ) => ReleaseResult | Promise<ReleaseResult>
 }) {
   const defaultAdaRef =
     record.documents.find((d) => /ADA|ADCA/i.test(d.type))?.reference ??
@@ -410,6 +425,7 @@ function ReleaseConfirmation({
   })
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState("")
+  const [releasing, setReleasing] = useState(false)
   const readiness = cashierReadiness(record)
   const bankEligible = record.employees.filter((e) => e.bankAccountAvailable)
   const bankExcluded = record.employees.length - bankEligible.length
@@ -562,17 +578,28 @@ function ReleaseConfirmation({
           </Button>
           <Button
             type="button"
-            disabled={!readiness.eligible}
-            onClick={() => {
+            disabled={!readiness.eligible || releasing}
+            onClick={async () => {
               if (!adaReference.trim()) {
                 setError("Enter the ADA / LandBank Batch Reference No. before releasing.")
                 return
               }
-              const result = onConfirm(ack, confirmed)
-              if (!result.ok) setError(result.error)
+              setReleasing(true)
+              setError("")
+              try {
+                const result = await onConfirm(ack, confirmed, {
+                  adaReference: adaReference.trim(),
+                  channel,
+                })
+                if (!result.ok) setError(result.error)
+              } finally {
+                setReleasing(false)
+              }
             }}
           >
-            Confirm Release &amp; Publish Payslips
+            {releasing
+              ? "Releasing & Publishing Payslips..."
+              : "Confirm Release & Publish Payslips"}
           </Button>
         </div>
       </Modal>
@@ -722,7 +749,8 @@ function PayrollRelease({
     record: CashierPayroll,
     acknowledgments: Acknowledgments,
     confirmed: boolean,
-  ) => ReleaseResult
+    meta?: { adaReference?: string; channel?: string },
+  ) => ReleaseResult | Promise<ReleaseResult>
 }) {
   const [query, setQuery] = useState("")
   const [state, setState] = useState("Active")
@@ -743,13 +771,17 @@ function PayrollRelease({
         item.processingState === state)
     )
   })
-  const confirm = (acknowledgments: Acknowledgments, confirmed: boolean) => {
+  const confirm = async (
+    acknowledgments: Acknowledgments,
+    confirmed: boolean,
+    meta?: { adaReference?: string; channel?: string },
+  ) => {
     if (!selected)
       return {
         ok: false as const,
         error: "The selected payroll was not found.",
       }
-    const result = onRelease(selected, acknowledgments, confirmed)
+    const result = await onRelease(selected, acknowledgments, confirmed, meta)
     if (result.ok) {
       setConfirming(false)
       setSuccess({
@@ -773,6 +805,10 @@ function PayrollRelease({
           highlightRole="Cashier"
           data={buildCashierTimeline({
             reference: selected.id,
+            payrollReference: selected.id,
+            payrollType: selected.payrollType,
+            period: selected.period,
+            fund: selected.fund,
             processingState: selected.processingState,
             chancellorApprovedAt: selected.chancellorApprovedAt,
             releasedAt: selected.releaseEvent?.releasedAt,
@@ -855,9 +891,10 @@ function PayrollRelease({
       )}
       {success && (
         <Modal title="Payroll Marked Released" onClose={() => setSuccess(null)}>
-          <Alert tone="success" title="Release recorded">
-            The shared demonstration record was updated and its document
-            references were locked.
+          <Alert tone="success" title="Payroll release recorded">
+            This payroll batch has been marked Released, generated document
+            references are locked, and official employee payslips have been
+            published to My Payslips.
           </Alert>
           <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
             <DataPoint label="Payroll" value={success.record.id} />
@@ -876,17 +913,6 @@ function PayrollRelease({
             />
             <DataPoint label="Status" value="Released · documents locked" />
           </dl>
-          <Alert tone="info" title="No bank payment claimed">
-            This status confirms only the local release transition. It
-            does not confirm LandBank submission, account crediting, signatures,
-            or transfer of funds.
-          </Alert>
-          <Alert tone="info" title="Employee access remains account-scoped">
-            Payslip records were published for the included employee IDs, but
-            this transition does not create employee accounts or HR account
-            links. Only an existing account linked to the same employee ID can
-            view a released payslip.
-          </Alert>
           <div className="mt-5 flex justify-end">
             <Button type="button" onClick={() => setSuccess(null)}>
               Done
@@ -900,9 +926,8 @@ function PayrollRelease({
 
 function documentText(document: CashierDocument, record: CashierPayroll) {
   return [
-    "MSU–Naawan Payroll System",
-    "PAYROLL SYSTEM DOCUMENT",
-    "Official template and signatures: TBD / not included",
+    "MSU–Naawan Automated Payroll Management System",
+    "OFFICIAL PAYROLL DOCUMENT SUMMARY",
     "",
     `${document.type}: ${document.reference}`,
     `Payroll: ${record.id}`,
@@ -1007,18 +1032,6 @@ function DocumentPreview({
           </ul>
         </section>
       </div>
-      {document.type === "LandBank Upload" && (
-        <div className="mt-5">
-          <Alert
-            tone="warning"
-            title="Metadata only — file content unavailable"
-          >
-            Demo document reference — file content not available. A
-            production-valid LandBank format has not been configured, so Print
-            and Download are unavailable.
-          </Alert>
-        </div>
-      )}
       <div className="mt-6 flex flex-wrap justify-end gap-3">
         <Button type="button" variant="secondary" onClick={onClose}>
           Close
@@ -1029,14 +1042,14 @@ function DocumentPreview({
           disabled={!document.printable}
           onClick={onPrint}
         >
-          Print Preview
+          Print Document
         </Button>
         <Button
           type="button"
           disabled={!document.downloadable}
           onClick={onDownload}
         >
-          Download Demo Text
+          Download Summary
         </Button>
       </div>
     </Modal>
@@ -1184,11 +1197,6 @@ function GeneratedDocuments({
           ))}
         </ul>
       </section>
-      <Alert tone="warning" title="Metadata-only LandBank references">
-        LandBank upload references do not offer a download because the official
-        file specification is not configured. The portal does not invent a bank
-        file or claim submission success.
-      </Alert>
       {selected && (
         <DocumentPreview
           document={selected.document}
@@ -1210,14 +1218,9 @@ function MissingBankAccounts({ records }: { records: CashierPayroll[] }) {
     <div className="grid gap-7">
       <PageHeader
         title="Missing Bank Accounts"
-        subtitle="Read-only follow-up list for employees excluded from generated bank data. Cashier cannot edit employee or bank information."
+        subtitle="Employees missing bank account details required for LandBank batch upload."
       />
       <DemoNotice />
-      <Alert tone="warning" title="Release safeguard">
-        Ordinary full-batch release remains blocked while any employee lacks
-        required bank information. Follow-up rules remain TBD; no account number
-        is fabricated by this system.
-      </Alert>
       <section className="overflow-hidden rounded-card bg-surface elevate">
         <div className="border-b border-border p-5 sm:p-6">
           <p role="heading" aria-level={2} className="text-lg font-semibold">
@@ -1275,7 +1278,7 @@ function ReleaseHistory({
     <div className="grid gap-7">
       <PageHeader
         title="Release History"
-        subtitle="Review immutable demonstration release records and document access audit events."
+        subtitle="Review recorded payroll releases and document access audit events."
       />
       <DemoNotice />
       <section className="rounded-card bg-surface p-5 elevate sm:p-6">
@@ -1507,7 +1510,8 @@ export function CashierPortal({
     record: CashierPayroll,
     acknowledgments: Acknowledgments,
     confirmed: boolean,
-  ) => ReleaseResult
+    meta?: { adaReference?: string; channel?: string },
+  ) => ReleaseResult | Promise<ReleaseResult>
 }) {
   if (page === "dashboard")
     return (

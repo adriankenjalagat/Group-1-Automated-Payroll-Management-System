@@ -191,7 +191,7 @@ function EmployeeDetails({
         {assignment && config ? (
           <dl className="mt-3 grid gap-4 rounded-control border border-border p-4 sm:grid-cols-2">
             <DataPoint label="Assigned Payroll Type" value={config.name} />
-            <DataPoint label="Assignment Status" value="HR-verified demonstration assignment" />
+            <DataPoint label="Assignment Status" value="HR-Verified Assignment" />
             <DataPoint label="Effective Date" value={formatDate(assignment.effectiveDate)} />
             <DataPoint label="Applicable Fund" value={assignment.fundSource ?? employee.fundSource} />
             <DataPoint label="Configuration Status" value={config.status} />
@@ -246,7 +246,7 @@ function HistoryDialog({ employee, onClose }: { employee: HrEmployee; onClose: (
         <DataPoint label="Employment Type" value={employee.employmentType} />
       </dl>
       <div className="mt-5"><HistoryList employee={employee} /></div>
-      <p className="mt-3 text-xs text-text-muted">History entries are read-only. Only changes recorded in the demonstration data are listed.</p>
+      <p className="mt-3 text-xs text-text-muted">History entries are read-only.</p>
       <div className="mt-5 flex justify-end"><Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>
     </Modal>
   )
@@ -644,7 +644,7 @@ function AssignmentManager({
             <DataPoint label="New Assignment" value={chosen?.name ?? ''} />
             <DataPoint label="Fund Source" value={fundSource || ''} />
           </dl>
-          <p className="mt-4 text-xs leading-relaxed text-text-muted">The previous assignment is kept in history and no earlier payroll record is changed. This updates the local demonstration only.</p>
+          <p className="mt-4 text-xs leading-relaxed text-text-muted">The previous assignment is kept in history and earlier payroll records remain unchanged.</p>
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" onClick={() => setConfirming(false)} disabled={saved}>Back</Button>
             <Button type="button" onClick={confirmAssignment} disabled={saved}>Confirm Assignment</Button>
@@ -855,8 +855,12 @@ export function EmployeeRecords({
       <div className="grid gap-6 font-sans">
         <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-semibold leading-tight sm:text-3xl">Employee Records</p>
-            <p className="mt-2 text-sm leading-relaxed text-text-muted">Manage employee information, appointment records, and payroll assignments.</p>
+            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+              <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+              MSU–Naawan · Human Resource Office
+            </p>
+            <p id="page-title" role="heading" aria-level={1} tabIndex={-1} className="text-2xl font-bold tracking-tight leading-tight sm:text-[1.75rem] text-text">Employee Records</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-text-muted">Manage employee information, appointment records, and payroll assignments.</p>
           </div>
           <Button type="button" onClick={() => setDialog({ kind: 'add' })} className="w-full sm:w-auto"><Icon name="plus" size={17} /> Add Employee</Button>
         </section>
@@ -972,18 +976,6 @@ export function EmployeeRecords({
           )}
         </section>
 
-        <Alert tone="info" title="Prepared for future integration">
-          HR-maintained classification, appointment, payroll assignment, Cost Center, supervisor, and effective-date data can later drive Employee New Submission and Accounting payroll preparation. No backend connection is active.
-        </Alert>
-
-        {demoFlag('states') && <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-text-muted"><span className="font-semibold text-text">only.</span> Preview employee-directory data states.</p>
-          <div className="grid shrink-0 grid-cols-3 gap-1 rounded-control bg-canvas p-1" role="group" aria-label="Preview employee data state">
-            {([['loaded', 'Records'], ['empty', 'No records'], ['error', 'Load error']] as const).map(([id, label]) => (
-              <Button key={id} type="button" variant="secondary" aria-pressed={dataState === id} onClick={() => { setDataState(id); clearFilters() }} className={clsx('h-10 border-0 px-3 shadow-none', dataState === id ? 'bg-surface font-semibold elevate' : 'bg-transparent text-text-muted')}>{label}</Button>
-            ))}
-          </div>
-        </div>}
       </div>
 
       {dialog?.kind === 'add' && <EmployeeForm employees={employees} onClose={() => setDialog(null)} onSave={saveEmployee} />}

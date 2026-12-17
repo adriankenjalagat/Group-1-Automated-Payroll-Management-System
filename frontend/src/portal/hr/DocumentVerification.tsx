@@ -363,12 +363,6 @@ function ReturnDialog({
           )}
         </div>
       </div>
-      <div className="mt-4">
-        <Alert tone="info" title="return only">
-          This stores a local demonstration remark and changes the local status
-          only. It does not send a notification.
-        </Alert>
-      </div>
       <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <Button type="button" variant="secondary" onClick={onClose}>
           Cancel
@@ -547,6 +541,12 @@ function ReviewWorkspace({
           highlightRole="HR Office"
           data={buildSubmissionTimeline({
             reference: submission.id,
+            payrollType:
+              payrollConfig(submission.payrollTypeId)?.name ??
+              submission.payrollTypeId,
+            period: submission.period,
+            fund: employee.fundSource,
+            subjectLabel: employee.name,
             status: submission.status,
             submittedAt: submission.submittedAt,
             submittedBy: employee.name,
@@ -1199,23 +1199,24 @@ export function DocumentVerification({
 
   return (
     <div className="grid gap-6 font-sans">
-      <div>
+      <div className="border-b border-border/80 pb-5">
+        <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+          <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+          MSU–Naawan · Human Resource Office
+        </p>
         <p
           id="page-title"
           role="heading"
           aria-level={1}
           tabIndex={-1}
-          className="text-2xl font-semibold leading-tight sm:text-3xl"
+          className="text-2xl font-bold tracking-tight leading-tight sm:text-[1.75rem] text-text"
         >
           Document Verification
         </p>
-        <p className="mt-2 text-sm leading-relaxed text-text-muted">
+        <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
           Review and verify payroll document submissions validated by Immediate
           Supervisors.
         </p>
-        <div className="mt-2">
-          
-        </div>
       </div>
 
       {notice && (

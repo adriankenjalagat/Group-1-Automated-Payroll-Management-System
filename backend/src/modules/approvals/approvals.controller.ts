@@ -119,11 +119,22 @@ export const approvalsController = {
         return
       }
 
-      const { payrollId, decision, remarks, costCenter } = req.body as {
+      const {
+        payrollId,
+        decision,
+        remarks,
+        costCenter,
+        documentType,
+        stage,
+        decisionPayload,
+      } = req.body as {
         payrollId?: number | string
         decision?: 'Approved' | 'Returned' | 'Rejected'
         remarks?: string
         costCenter?: string
+        documentType?: 'PAYROLL' | 'ORAS' | 'BURAS' | 'DV'
+        stage?: 'COST_CENTER_PAYROLL' | 'COST_CENTER_BUDGET' | 'ACCOUNTANT' | 'CHANCELLOR'
+        decisionPayload?: Record<string, any>
       }
 
       let pId = typeof payrollId === 'number' ? payrollId : parseInt(String(payrollId), 10)
@@ -149,6 +160,9 @@ export const approvalsController = {
         decision,
         remarks,
         costCenter,
+        documentType,
+        stage,
+        decisionPayload,
         actorUser: req.user,
         ip,
       })

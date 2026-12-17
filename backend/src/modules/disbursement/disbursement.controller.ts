@@ -69,6 +69,36 @@ export const disbursementController = {
     }
   },
 
+  async updateDv(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({ message: 'Authentication required.' })
+        return
+      }
+      const rawParam = getParam(req.params.payrollId)
+      let payrollId = parseInt(rawParam, 10)
+      if (isNaN(payrollId) && rawParam) {
+        const match = rawParam.match(/\d+/)
+        if (match) payrollId = parseInt(match[0], 10)
+      }
+      if (isNaN(payrollId)) {
+        res.status(400).json({ message: 'Invalid payroll ID.' })
+        return
+      }
+
+      const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
+      const result = await disbursementService.updateDvWorkflow(payrollId, req.body || {}, req.user, ip)
+      res.status(200).json({
+        message: 'Disbursement Voucher workflow state saved.',
+        ...result,
+      })
+    } catch (err: any) {
+      console.error('[disbursementController] updateDv error:', err)
+      const status = err.statusCode || 500
+      res.status(status).json({ message: err.message || 'Failed to update Disbursement Voucher.' })
+    }
+  },
+
   async getBudgetDoc(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       const rawParam = getParam(req.params.payrollId)
@@ -89,6 +119,36 @@ export const disbursementController = {
     } catch (err: any) {
       console.error('[disbursementController] getBudgetDoc error:', err)
       res.status(500).json({ message: err.message || 'Failed to generate ORAS/BURAS document.' })
+    }
+  },
+
+  async saveBudgetDoc(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({ message: 'Authentication required.' })
+        return
+      }
+      const rawParam = getParam(req.params.payrollId)
+      let payrollId = parseInt(rawParam, 10)
+      if (isNaN(payrollId) && rawParam) {
+        const match = rawParam.match(/\d+/)
+        if (match) payrollId = parseInt(match[0], 10)
+      }
+      if (isNaN(payrollId)) {
+        res.status(400).json({ message: 'Invalid payroll ID.' })
+        return
+      }
+
+      const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
+      const result = await disbursementService.saveBudgetDocument(payrollId, req.body || {}, req.user, ip)
+      res.status(200).json({
+        message: 'ORAS / BURAS budget document saved successfully.',
+        ...result,
+      })
+    } catch (err: any) {
+      console.error('[disbursementController] saveBudgetDoc error:', err)
+      const status = err.statusCode || 500
+      res.status(status).json({ message: err.message || 'Failed to save ORAS/BURAS document.' })
     }
   },
 
@@ -132,7 +192,13 @@ export const disbursementController = {
       }
 
       const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
-      const released = await disbursementService.releaseDisbursement(payrollId, req.user?.id, ip)
+      const released = await disbursementService.releaseDisbursement(
+        payrollId,
+        req.user?.id,
+        ip,
+        req.body || {},
+        req.user,
+      )
 
       res.status(200).json({
         message: 'Disbursement released and employee payslips published successfully.',

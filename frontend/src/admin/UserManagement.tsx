@@ -1003,27 +1003,6 @@ export function UserManagement({
           )}
         </section>
 
-        <Alert tone="info" title="Account roles and employee records remain separate">
-          Administrators manage system accounts and permission roles. HR maintains employee classification, appointment, payroll assignment, and supervisor information. Accounting prepares payroll. 
-        </Alert>
-
-        <div className="flex flex-col gap-3 rounded-control border border-dashed border-border-strong p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-text-muted"><span className="font-semibold text-text">only.</span> Preview directory data states.</p>
-          <div className="grid shrink-0 grid-cols-3 gap-1 rounded-control bg-canvas p-1" role="group" aria-label="Preview directory state">
-            {([['loaded', 'Accounts'], ['empty', 'No accounts'], ['error', 'Load error']] as const).map(([id, label]) => (
-              <Button
-                key={id}
-                type="button"
-                variant="secondary"
-                aria-pressed={dataState === id}
-                onClick={() => { setDataState(id); clearFilters() }}
-                className={clsx('h-10 border-0 px-3 shadow-none', dataState === id ? 'bg-surface font-semibold elevate' : 'bg-transparent text-text-muted')}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </div>
       </div>
 
       {dialog?.kind === 'add' && (

@@ -640,15 +640,16 @@ export function applyCostCenterDecision({
   actor: {
     accountId: string
     name: string
+    authorized?: boolean
   }
   action: CostCenterDecisionKind
   remarks?: string
   recordedAt: string
 }): CostCenterDecisionResult {
-  if (
-    actor.accountId !== request.assignedSignatoryAccountId ||
-    request.costCenterId !== demoCostCenterAlpha.id
-  )
+  const isAuthorizedActor =
+    actor.authorized === true ||
+    actor.accountId === request.assignedSignatoryAccountId
+  if (!isAuthorizedActor)
     return {
       ok: false,
       error: "You are not authorized to review this Cost Center's document.",

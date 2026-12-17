@@ -1924,17 +1924,21 @@ export function HistoricalImport({
   return (
     <>
       <div className="grid gap-6">
-        <div>
+        <div className="border-b border-border/80 pb-5">
+          <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+            <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+            MSU–Naawan · Accounting Office
+          </p>
           <p
             id="page-title"
             role="heading"
             aria-level={1}
             tabIndex={-1}
-            className="text-2xl font-semibold sm:text-3xl"
+            className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
           >
             Historical Import
           </p>
-          <p className="mt-2 text-sm text-text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
             Import and review previous payroll records from existing
             spreadsheets.
           </p>

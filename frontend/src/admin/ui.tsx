@@ -11,7 +11,7 @@ export function Avatar({ name, size = 'md', src }: { name: string; size?: 'md' |
         src={src}
         alt={name}
         className={clsx(
-          'shrink-0 rounded-full object-cover',
+          'shrink-0 rounded-full object-cover ring-2 ring-primary/20',
           size === 'md' ? 'size-9' : 'size-12',
         )}
       />
@@ -21,7 +21,7 @@ export function Avatar({ name, size = 'md', src }: { name: string; size?: 'md' |
     <span
       aria-hidden="true"
       className={clsx(
-        'shrink-0 rounded-full bg-primary/15 text-primary font-semibold grid place-items-center',
+        'shrink-0 rounded-full bg-primary text-on-primary font-bold tracking-tight grid place-items-center ring-2 ring-gold/35 shadow-xs',
         size === 'md' ? 'size-9 text-xs' : 'size-12 text-sm',
       )}
     >
@@ -63,7 +63,7 @@ export function SelectField({
   const describedBy = [hint && `${id}-hint`, error && `${id}-err`].filter(Boolean).join(' ') || undefined
   return (
     <div className={className}>
-      <label htmlFor={id} className="block text-sm font-medium mb-1.5">{label}</label>
+      <label htmlFor={id} className="block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5">{label}</label>
       <div className="relative">
         <select
           id={id}
@@ -131,18 +131,18 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       onCancel={(e) => { e.preventDefault(); closeRef.current() }}
       onClick={(e) => { if (e.target === ref.current) closeRef.current() }}
       className={clsx(
-        'm-auto w-[min(var(--w),calc(100vw-1.5rem))] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain rounded-card bg-surface text-text p-0 elevate backdrop:bg-deep/60',
-        wide ? '[--w:40rem]' : '[--w:30rem]',
+        'm-auto w-[min(var(--w),calc(100vw-1.5rem))] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain rounded-card bg-surface text-text p-0 border border-border border-t-[3px] border-t-gold shadow-2xl backdrop:bg-deep/65 backdrop:backdrop-blur-[2px]',
+        wide ? '[--w:46rem]' : '[--w:32rem]',
       )}
     >
       <div className="p-5 sm:p-7">
-        <div className="flex items-start justify-between gap-4 mb-5">
-          <h2 id="modal-title" ref={heading} tabIndex={-1} className="text-xl font-semibold leading-tight text-balance">{title}</h2>
+        <div className="flex items-start justify-between gap-4 border-b border-border pb-4 mb-5">
+          <h2 id="modal-title" ref={heading} tabIndex={-1} className="text-lg sm:text-xl font-bold tracking-tight leading-tight text-balance text-text">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="-mt-1.5 -mr-2 size-10 shrink-0 grid place-items-center rounded-lg text-text-muted hover:text-text hover:bg-info-soft cursor-pointer"
+            className="-mt-1 -mr-1.5 size-9 shrink-0 grid place-items-center rounded-control text-text-muted hover:text-text hover:bg-info-soft transition-colors cursor-pointer"
           >
             <Icon name="x" size={18} />
           </button>

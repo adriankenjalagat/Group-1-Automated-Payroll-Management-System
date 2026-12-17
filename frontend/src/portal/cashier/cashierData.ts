@@ -211,10 +211,10 @@ export function cashierReadiness(record: CashierPayroll) {
     record.chancellorApprovalReference && record.chancellorApprovedAt,
   )
   const totalsReconcile =
-    record.gross - record.deductions === record.net &&
-    record.dvAmount === record.net &&
-    record.registerTotal === record.net &&
-    record.bankUploadTotal === record.net
+    Math.abs(record.gross - record.deductions - record.net) < 0.01 &&
+    Math.abs(record.dvAmount - record.net) < 0.01 &&
+    Math.abs(record.registerTotal - record.net) < 0.01 &&
+    Math.abs(record.bankUploadTotal - record.net) < 0.01
   return {
     chancellorApproved,
     documentsReady,

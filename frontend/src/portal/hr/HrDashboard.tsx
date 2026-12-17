@@ -1,16 +1,20 @@
-import clsx from 'clsx'
 import type { ReactNode } from 'react'
 import { Button, Icon, type IconName } from '../../MsuPayroll'
-import { Tag } from '../../admin/ui'
-import { currentAssignment, payrollConfig, recentEmployees, type HrEmployee } from './hrData'
-import { pendingConcerns, type AttendanceModuleState } from './attendanceData'
+import { payrollConfig, type HrEmployee } from './hrData'
+import type { AttendanceModuleState } from './attendanceData'
 import type { VerificationSubmission } from './DocumentVerification'
 import type { TransmittalRecord } from './Transmittals'
-import { PayrollTimeline, buildRoleOverviewTimeline } from '../shared/PayrollTimeline'
+import type { PayrollDraft } from '../accounting/payrollData'
+import type { BudgetDocument } from '../budget/budgetData'
+import type { DvRecord } from '../accounting/dvData'
+import {
+  PayrollTimelineTracker,
+  buildPayrollTimeline,
+  buildSubmissionTimeline,
+  type TrackablePayrollItem,
+} from '../shared/PayrollTimeline'
 import { PortalPageHeader } from '../shared/PortalUi'
 
-const shortDate = new Intl.DateTimeFormat('en-PH', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
-const dateOnly = (value: string) => shortDate.format(new Date(`${value}T00:00:00Z`))
 const issued = new Intl.DateTimeFormat('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })
 
 function Preview({
@@ -26,7 +30,7 @@ function Preview({
   children: ReactNode
 }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col rounded-card bg-surface elevate">
+    <section aria-labelledby={id} className="msu-kpi-card flex flex-col overflow-hidden rounded-card bg-surface">
       <div className="flex items-start gap-3 border-b border-border p-5">
         <span className="grid size-10 shrink-0 place-items-center rounded-control bg-primary/10 text-primary"><Icon name={icon} size={19} /></span>
         <div className="min-w-0 flex-1">
@@ -40,7 +44,7 @@ function Preview({
       <div className="flex-1">{children}</div>
       <div className="border-t border-border p-3">
         <Button type="button" variant="link" onClick={onViewAll} className="w-full justify-center">
-          View All<span className="sr-only"> {title}</span> <Icon name="arrowRight" size={16} />
+          Open {title}<span className="sr-only"> {title}</span> <Icon name="arrowRight" size={16} />
         </Button>
       </div>
     </section>
@@ -57,60 +61,114 @@ function Pair({ name, id }: { name: string; id: string }) {
 export function HrDashboard({
   employees,
   submissions,
-  attendance,
   transmittals,
+  payrollDrafts = [],
+  budgetDocuments = [],
+  dvRecords = [],
   onNavigate,
 }: {
   employees: HrEmployee[]
   submissions: VerificationSubmission[]
-  attendance: AttendanceModuleState
+  attendance?: AttendanceModuleState
   transmittals: TransmittalRecord[]
-  /** Opens an existing HR page, optionally on a specific tab. */
+  payrollDrafts?: PayrollDraft[]
+  budgetDocuments?: BudgetDocument[]
+  dvRecords?: DvRecord[]
   onNavigate: (page: string, tab?: string) => void
 }) {
   const nameOf = (employeeId: string) => employees.find((item) => item.employeeId === employeeId)?.name ?? employeeId
-  const recent = recentEmployees(employees).slice(0, 3)
   const toVerify = submissions.filter((item) => item.status === 'Validated').sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
-  const concerns = pendingConcerns(attendance.concerns)
   const transmitted = new Set(transmittals.flatMap((record) => record.included.map((item) => item.submissionId)))
   const ready = submissions.filter((item) => item.status === 'Verified' && !transmitted.has(item.id))
-  const recentTransmittals = [...transmittals].sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)).slice(0, 2)
+  const recentTransmittals = [...transmittals].sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)).slice(0, 3)
+
+  const coveredSubmissionIds = new Set(
+    payrollDrafts.flatMap((d) => d.includedSubmissionIds ?? []),
+  )
+  const timelineItems: TrackablePayrollItem[] = [
+    ...[...payrollDrafts]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((draft): TrackablePayrollItem => {
+        const bDoc = budgetDocuments.find((d) => d.payrollId === draft.id)
+        const dv = dvRecords.find((d) => d.payrollId === draft.id)
+        return {
+          id: `pay-${draft.id}`,
+          label: `${draft.id} · ${draft.payrollTypeName} · ${draft.period} (${draft.fund})`,
+          data: buildPayrollTimeline({
+            reference: draft.id,
+            payrollReference: draft.id,
+            payrollType: draft.payrollTypeName,
+            period: draft.period,
+            fund: draft.fund,
+            draftStage: draft.stage,
+            budgetStage: bDoc?.stage,
+            dvStage: dv?.stage,
+            releaseStatus: dv?.releaseStatus,
+            createdAt: draft.createdAt,
+            createdBy: draft.createdBy,
+            updatedAt: draft.updatedAt,
+            returnRemarks:
+              dv?.returnInfo?.remarks ??
+              bDoc?.returnInfo?.remarks ??
+              draft.returnInfo?.remarks,
+          }),
+        }
+      }),
+    ...[...submissions]
+      .filter((sub) => !coveredSubmissionIds.has(sub.id))
+      .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
+      .map((sub): TrackablePayrollItem => {
+        const emp = employees.find((e) => e.employeeId === sub.employeeId)
+        const pType = payrollConfig(sub.payrollTypeId)?.name ?? sub.payrollTypeId
+        const tr = transmittals.find((t) =>
+          t.included.some((inc) => inc.submissionId === sub.id),
+        )
+        return {
+          id: `sub-${sub.id}`,
+          label: `${sub.id} · ${nameOf(sub.employeeId)} · ${pType} · ${sub.period} (${sub.status})`,
+          data: buildSubmissionTimeline({
+            reference: sub.id,
+            payrollType: pType,
+            period: sub.period,
+            fund: tr?.fund ?? emp?.fundSource,
+            subjectLabel: nameOf(sub.employeeId),
+            status: sub.status,
+            submittedAt: sub.submittedAt,
+            submittedBy: nameOf(sub.employeeId),
+            supervisorDecisionAt: sub.supervisorValidation.validatedAt,
+            supervisorName: sub.supervisorValidation.supervisor,
+            supervisorRemarks: sub.supervisorValidation.remarks,
+            hrDecisionAt: sub.hrDecision?.reviewedAt,
+            hrReviewer: sub.hrDecision?.reviewedBy,
+            hrRemarks: sub.hrDecision?.remarks,
+            transmittedAt: tr?.issuedAt,
+            transmittalId: tr?.id,
+            returnRemarks: sub.hrDecision?.remarks,
+          }),
+        }
+      }),
+  ]
 
   return (
     <div className="grid gap-6 font-sans">
       <PortalPageHeader
+        eyebrow="MSU–Naawan · Human Resource Office"
         title="HR Dashboard"
-        subtitle="Overview of employee records, document verification, attendance, and transmittals."
+        subtitle="Verify Supervisor-validated employee submissions and issue electronic transmittals to Accounting."
       />
-      <PayrollTimeline
+      <PayrollTimelineTracker
         highlightRole="HR Office"
-        data={buildRoleOverviewTimeline('HR Office')}
+        selectorLabel="Linked Payroll / Submission:"
+        emptyTitle="No payroll or submission records yet"
+        emptyDescription="Each timeline tracks a specific payroll or employee submission across all 12 stages."
+        items={timelineItems}
       />
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <Preview id="dash-employees" icon="users" title="Employee Records" description="Recent employee records and payroll assignments." onViewAll={() => onNavigate('records')}>
-          {recent.length === 0 ? <Empty>No employee records available.</Empty> : (
-            <ul className={rows}>
-              {recent.map((employee) => {
-                const assignment = payrollConfig(currentAssignment(employee)?.payrollTypeId)?.name
-                return (
-                  <li key={employee.employeeId} className="p-4 sm:px-5">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div><Pair name={employee.name} id={employee.employeeId} /></div>
-                      <p className="text-xs text-text-muted">{employee.classification} · {employee.employmentType}</p>
-                    </div>
-                    <p className={clsx('mt-2 text-sm leading-snug', !assignment && 'font-medium text-warning')}>{assignment ?? 'Not Assigned'}</p>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </Preview>
-
-        <Preview id="dash-verification" icon="check" title="Document Verification" description="Submissions awaiting HR verification." count={toVerify.length} countLabel="awaiting" onViewAll={() => onNavigate('verification', 'verify')}>
+        <Preview id="dash-verification" icon="check" title="Document Verification" description="Supervisor-validated submissions awaiting HR verification." count={toVerify.length} countLabel="awaiting" onViewAll={() => onNavigate('verification', 'verify')}>
           {toVerify.length === 0 ? <Empty>No submissions awaiting HR verification.</Empty> : (
             <ul className={rows}>
-              {toVerify.slice(0, 3).map((submission) => (
+              {toVerify.slice(0, 4).map((submission) => (
                 <li key={submission.id} className="p-4 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div><Pair name={nameOf(submission.employeeId)} id={submission.employeeId} /></div>
@@ -124,32 +182,15 @@ export function HrDashboard({
           )}
         </Preview>
 
-        <Preview id="dash-attendance" icon="clock" title="Attendance & Leave" description="Attendance records requiring HR attention." count={concerns.length} countLabel="pending" onViewAll={() => onNavigate('attendance', 'concerns')}>
-          {concerns.length === 0 ? <Empty>No attendance concerns requiring review.</Empty> : (
-            <ul className={rows}>
-              {concerns.slice(0, 3).map((concern) => (
-                <li key={concern.id} className="p-4 sm:px-5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div><Pair name={nameOf(concern.employeeId)} id={concern.employeeId} /></div>
-                    <p className="text-xs text-text-muted">{dateOnly(concern.date)}</p>
-                  </div>
-                  <p className="mt-2 text-sm leading-snug">{concern.concern}</p>
-                  <p className="mt-0.5 text-xs text-text-muted">{concern.period}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Preview>
-
-        <Preview id="dash-transmittals" icon="link" title="Transmittals" description="Verified submissions and recent electronic transmittals." count={ready.length} countLabel="ready" onViewAll={() => onNavigate('transmittals')}>
+        <Preview id="dash-transmittals" icon="link" title="Transmittals" description="Verified submissions ready for electronic transmittal to Accounting." count={ready.length} countLabel="ready" onViewAll={() => onNavigate('transmittals')}>
           <div className="p-4 sm:px-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Ready for Transmittal</p>
             {ready.length === 0 ? <p className="mt-2 text-sm text-text-muted">No submissions ready for transmittal.</p> : (
               <ul className="mt-2 grid gap-2">
-                {ready.slice(0, 2).map((submission) => (
+                {ready.slice(0, 3).map((submission) => (
                   <li key={submission.id} className="rounded-control bg-canvas p-3 text-sm">
                     <p className="font-medium leading-snug">{payrollConfig(submission.payrollTypeId)?.name ?? submission.payrollTypeId}</p>
-                    <p className="mt-0.5 text-xs text-text-muted">{submission.period} · {employees.find((item) => item.employeeId === submission.employeeId)?.fundSource ?? 'Fund not recorded'} · {nameOf(submission.employeeId)}</p>
+                    <p className="mt-0.5 text-xs text-text-muted">{submission.period} · {employees.find((item) => item.employeeId === submission.employeeId)?.fundSource ?? 'F01'} · {nameOf(submission.employeeId)}</p>
                   </li>
                 ))}
               </ul>

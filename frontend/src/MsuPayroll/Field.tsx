@@ -15,7 +15,7 @@ export function TextField({ label, labelClassName, hint, error, icon, className,
   const describedBy = [hint && `${id}-hint`, error && `${id}-err`].filter(Boolean).join(' ') || undefined
   return (
     <div className={className}>
-      <label htmlFor={id} className={clsx("block text-sm font-medium text-text mb-1.5", labelClassName)}>
+      <label htmlFor={id} className={clsx("block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5", labelClassName)}>
         {label}
       </label>
       <div className="relative">
@@ -66,7 +66,7 @@ export function PasswordField({
 
   return (
     <div className={className}>
-      <label htmlFor={id} className={clsx("block text-sm font-medium text-text mb-1.5", labelClassName)}>
+      <label htmlFor={id} className={clsx("block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5", labelClassName)}>
         {label}
       </label>
       <div className="relative flex items-center">

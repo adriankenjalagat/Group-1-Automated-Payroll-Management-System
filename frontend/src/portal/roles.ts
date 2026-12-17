@@ -7,6 +7,8 @@ export type NavItem = {
   label: string
   icon: IconName
   description: string
+  /** Hidden from the sidebar menu while remaining routable when opened from a parent list/action. */
+  hiddenInNav?: boolean
 }
 
 export const portalRoles: PortalRole[] = [
@@ -43,14 +45,14 @@ const dash = (description: string): NavItem => ({
 export const roleNav: Record<PortalRole, NavItem[]> = {
   Employee: [
     dash(
-      "An overview of your payroll-related submissions, their progress, and recent notices.",
+      "View your assigned payroll type, submit required documents, and track payroll release updates.",
     ),
     {
       id: "submissions",
       label: "My Submissions",
       icon: "clipboard",
       description:
-        "Where you will prepare and send the documents and requests that feed into payroll.",
+        "Prepare, submit, and manage your payroll supporting documents and official HR forms.",
     },
     {
       id: "status",
@@ -58,371 +60,307 @@ export const roleNav: Record<PortalRole, NavItem[]> = {
       icon: "clock",
       description:
         "Track the review progress of a selected payroll document submission.",
+      hiddenInNav: true,
     },
     {
       id: "payslips",
       label: "My Payslips",
       icon: "mail",
       description:
-        "Where you will view your own payslips once payroll has been released.",
+        "View and print your official payslips once payroll has been released.",
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where you will see updates and requests that concern your submissions.",
+        "Updates about your submissions and released payroll payslips.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where you will manage your personal information and account security.",
+        "Manage your personal information and account security.",
+      hiddenInNav: true,
     },
   ],
   "Immediate Supervisor": [
     dash(
-      "An overview of assigned employee submissions awaiting review and recent Supervisor decisions.",
+      "Overview of employee payroll submissions awaiting Supervisor validation.",
     ),
     {
       id: "pending",
       label: "Pending Submissions",
       icon: "clipboard",
       description:
-        "Where assigned employee payroll-document submissions are reviewed or returned.",
+        "Review and validate employee payroll document submissions.",
     },
     {
       id: "verification",
       label: "Document Verification",
       icon: "check",
       description:
-        "Where the selected submission, configured checklist, attachments, and concerns are reviewed.",
-    },
-    {
-      id: "history",
-      label: "Validation History",
-      icon: "clock",
-      description:
-        "Where recorded Supervisor validation and return decisions are viewed.",
+        "Review the selected submission, attachments, and record your Supervisor decision.",
+      hiddenInNav: true,
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where updates about assigned employee submissions are shown.",
+        "Updates about employee submissions awaiting Supervisor review.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where you will manage your personal information and account security.",
+        "Manage your personal information and account security.",
+      hiddenInNav: true,
     },
   ],
   "HR Office": [
-    dash("An overview of the human resource tasks that feed into payroll."),
-    {
-      id: "records",
-      label: "Employee Records",
-      icon: "users",
-      description:
-        "Where authorized HR staff will maintain employment records used by payroll.",
-    },
+    dash(
+      "Overview of document verification and electronic transmittals to Accounting.",
+    ),
     {
       id: "verification",
       label: "Document Verification",
       icon: "check",
       description:
-        "Where you will check employee documents that support payroll processing.",
-    },
-    {
-      id: "attendance",
-      label: "Attendance & Leave",
-      icon: "clock",
-      description:
-        "Where you will review attendance and leave information that payroll depends on.",
+        "Review and verify Supervisor-validated employee payroll submissions.",
     },
     {
       id: "transmittals",
       label: "Transmittals",
       icon: "link",
       description:
-        "Where you will track documents sent from HR to the next office in the payroll process.",
+        "Prepare and issue electronic transmittals of verified submissions to Accounting.",
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where updates about supervisor-validated submissions and HR workflow handoffs are shown.",
+        "Updates about Supervisor-validated submissions and HR transmittals.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where you will view your account information and manage permitted security settings.",
+        "View your account information and manage security settings.",
+      hiddenInNav: true,
     },
   ],
   Accounting: [
     dash(
-      "An overview of payroll work and documents handled by the Accounting Office.",
+      "Overview of payroll preparation and Disbursement Voucher checking.",
     ),
     {
       id: "management",
       label: "Payroll Management",
       icon: "sliders",
       description:
-        "Where payroll periods and payroll batches will be organized and tracked.",
+        "Create payroll drafts from HR transmittals and mark them for approval.",
     },
     {
       id: "computation",
       label: "Payroll Computation",
       icon: "clipboard",
       description:
-        "Where payroll will be prepared using rates and rules set by authorized offices.",
-    },
-    {
-      id: "approvals",
-      label: "Approval Tracking",
-      icon: "shield",
-      description:
-        "Where you will follow payroll as it moves through each required approval.",
+        "Review computed payroll lines for a selected draft.",
+      hiddenInNav: true,
     },
     {
       id: "vouchers",
       label: "Disbursement Vouchers",
       icon: "mail",
       description:
-        "Where disbursement vouchers for approved payroll will be prepared and tracked.",
-    },
-    {
-      id: "reports",
-      label: "Reports",
-      icon: "building",
-      description:
-        "Where payroll reports will be generated for the Accounting Office.",
-    },
-    {
-      id: "historical-import",
-      label: "Historical Import",
-      icon: "clock",
-      description:
-        "Where previous payroll spreadsheets can be validated and retained as read-only historical records.",
+        "Review, check, preview Appendix 32, and forward Disbursement Vouchers to the Accountant.",
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where updates about HR transmittals, Cost Center decisions, Budget readiness, and DV status are shown.",
+        "Updates about HR transmittals, approvals, and Disbursement Vouchers.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where you will view your account information and manage permitted security settings.",
+        "View your account information and manage security settings.",
+      hiddenInNav: true,
     },
   ],
   Accountant: [
     dash(
-      "An overview of Disbursement Vouchers awaiting Accountant review and recent decisions.",
+      "Overview of Disbursement Vouchers awaiting Accountant certification.",
     ),
     {
       id: "dv-review",
       label: "DV Review",
       icon: "mail",
       description:
-        "Where checked and forwarded Disbursement Vouchers are reviewed and decided.",
-    },
-    {
-      id: "decision-history",
-      label: "Decision History",
-      icon: "clock",
-      description:
-        "Where recorded Accountant approvals and returns are viewed.",
+        "Inspect Appendix 32 and certify forwarded Disbursement Vouchers.",
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where updates about Disbursement Vouchers requiring Accountant attention are shown.",
+        "Updates about Disbursement Vouchers awaiting Accountant review.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where the Accountant views account information and permitted security settings.",
+        "View account information and security settings.",
+      hiddenInNav: true,
     },
   ],
   "Cost Center Signatory": [
     dash(
-      "An overview of payroll and budget documents waiting for your approval.",
+      "Overview of Payroll and ORAS/BURAS approval requests assigned to your Cost Center.",
     ),
     {
       id: "pending",
       label: "Pending Approvals",
       icon: "clipboard",
       description:
-        "Where assigned payroll and ORAS/BURAS approval requests are listed.",
+        "Review and approve Payroll and ORAS/BURAS requests.",
     },
     {
       id: "review",
       label: "Document Review",
       icon: "check",
       description:
-        "Where the selected payroll or budget document is reviewed and decided.",
-    },
-    {
-      id: "history",
-      label: "Approval History",
-      icon: "clock",
-      description:
-        "Where you will look back at the approvals you have already acted on.",
+        "Review the selected Payroll or ORAS/BURAS request and record your decision.",
+      hiddenInNav: true,
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where updates about documents requiring Cost Center review are shown.",
+        "Updates about Payroll and ORAS/BURAS requests requiring your approval.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where the Cost Center Signatory views account and security settings.",
+        "View account information and security settings.",
+      hiddenInNav: true,
     },
   ],
   "Budget Office": [
     dash(
-      "An overview of approved payrolls and budget documents handled by the Budget Office.",
+      "Overview of approved payrolls awaiting ORAS/BURAS preparation.",
     ),
     {
       id: "approved",
       label: "Approved Payrolls",
       icon: "check",
       description:
-        "Where you will see payrolls that have been approved and are ready for budget processing.",
+        "Select Cost Center-approved payrolls and prepare ORAS/BURAS documents.",
     },
     {
       id: "oras",
       label: "ORAS/BURAS Preparation",
       icon: "clipboard",
       description:
-        "Where obligation and budget utilization documents will be prepared for approved payrolls.",
-    },
-    {
-      id: "tracking",
-      label: "Approval Tracking",
-      icon: "link",
-      description:
-        "Where forwarded ORAS/BURAS documents and Cost Center decisions are monitored.",
-    },
-    {
-      id: "history",
-      label: "Document History",
-      icon: "clock",
-      description:
-        "Where you will look back at budget documents that have been prepared and routed.",
+        "Review pre-filled ORAS/BURAS details, preview the official form, and mark for approval.",
+      hiddenInNav: true,
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where approved-payroll, return, and Cost Center approval updates are shown.",
+        "Updates about approved payrolls ready for ORAS/BURAS preparation.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where the Budget Office user views account and permitted security settings.",
+        "View account information and security settings.",
+      hiddenInNav: true,
     },
   ],
   "Office of the Chancellor": [
-    dash("An overview of DVs waiting for the Chancellor’s decision."),
+    dash(
+      "Overview of Accountant-certified Disbursement Vouchers awaiting final Chancellor approval.",
+    ),
     {
       id: "dv",
       label: "DV Review",
       icon: "mail",
       description:
-        "Where you will review disbursement vouchers before they are approved.",
-    },
-    {
-      id: "history",
-      label: "Decision History",
-      icon: "clock",
-      description:
-        "Where recorded Chancellor approval and return decisions are reviewed.",
+        "Inspect Appendix 32 and grant final approval on certified Disbursement Vouchers.",
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where DVs newly eligible for Chancellor review are announced.",
+        "Updates about Disbursement Vouchers awaiting final Chancellor approval.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where the Chancellor user views account and permitted security settings.",
+        "View account information and security settings.",
+      hiddenInNav: true,
     },
   ],
   Cashier: [
     dash(
-      "An overview of Chancellor-approved payrolls, exceptions, and release activity.",
+      "Overview of Chancellor-approved payrolls ready for document preview and release.",
     ),
-    {
-      id: "payroll-release",
-      label: "Payroll Release",
-      icon: "check",
-      description:
-        "Where eligible Chancellor-approved payrolls are reviewed and marked Released.",
-    },
     {
       id: "generated-documents",
       label: "Generated Documents",
       icon: "clipboard",
       description:
-        "Where read-only DV, Payroll Register, ADA/ADCA, and bank-reference metadata are viewed.",
+        "Preview and print the official MSU–Naawan Payroll Form, DV, and ADA/ADCA documents.",
     },
     {
-      id: "missing-bank-accounts",
-      label: "Missing Bank Accounts",
-      icon: "alert",
+      id: "payroll-release",
+      label: "Payroll Release",
+      icon: "check",
       description:
-        "Where employees excluded from bank data because of missing account information are listed.",
-    },
-    {
-      id: "release-history",
-      label: "Release History",
-      icon: "clock",
-      description:
-        "Where recorded payroll releases and document access audit events are reviewed.",
+        "Review Ready for Release payrolls, confirm acknowledgments, and mark as Released.",
     },
     {
       id: "notifications",
       label: "Notifications",
       icon: "bell",
       description:
-        "Where payroll readiness, exception, and release updates are shown.",
+        "Updates about Chancellor-approved payroll bundles ready for release.",
+      hiddenInNav: true,
     },
     {
       id: "account",
       label: "My Account",
       icon: "user",
       description:
-        "Where the Cashier user views account information and permitted security settings.",
+        "View account information and security settings.",
+      hiddenInNav: true,
     },
   ],
 }

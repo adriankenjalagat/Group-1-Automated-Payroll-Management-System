@@ -7,8 +7,9 @@ import type { MockUser } from "../../auth/mockData"
 import { UploadedFilePreview } from "../shared/UploadedFilePreview"
 import {
   PayrollTimeline,
-  buildRoleOverviewTimeline,
+  PayrollTimelineTracker,
   buildSubmissionTimeline,
+  type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
 import {
   activeRequirements,
@@ -66,17 +67,21 @@ function PageHeader({
   subtitle: string
 }) {
   return (
-    <div>
+    <div className="border-b border-border/80 pb-5">
+      <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+        <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+        MSU–Naawan · Immediate Supervisor Office
+      </p>
       <p
         id="page-title"
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="text-2xl font-semibold sm:text-3xl"
+        className="text-2xl font-bold tracking-tight sm:text-[1.75rem] text-text"
       >
         {title}
       </p>
-      <p className="mt-2 text-sm text-text-muted">{subtitle}</p>
+      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-text-muted">{subtitle}</p>
     </div>
   )
 }
@@ -727,6 +732,12 @@ function ReviewWorkspace({
           highlightRole="Immediate Supervisor"
           data={buildSubmissionTimeline({
             reference: submission.id,
+            payrollType:
+              payrollConfig(submission.payrollTypeId)?.name ??
+              submission.payrollTypeId,
+            period: submission.period,
+            fund: employee?.fundSource,
+            subjectLabel: employee?.name,
             status: submission.status,
             submittedAt: submission.submittedAt,
             submittedBy: employee?.name,
@@ -1331,8 +1342,7 @@ function ReviewWorkspace({
         >
           <p className="text-sm text-text-muted">
             You are about to validate this employee&apos;s payroll submission
-            for the HR handoff stage. This isolated demonstration
-            does not create or update an HR Portal record.
+            and forward it to the HR Office for verification.
           </p>
           <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-2">
             <DataPoint label="Employee Name" value={employee.name} />
@@ -1479,9 +1489,8 @@ function ReviewWorkspace({
           ) : (
             <>
               <p className="text-sm text-text-muted">
-                This isolated demonstration will record the submission as
-                Returned and preserve your remarks. Employee Portal delivery
-                requires shared backend data.
+                This submission will be returned to the employee with your
+                remarks so they can correct and resubmit it.
               </p>
               <dl className="mt-5 grid gap-4 rounded-control bg-canvas p-4">
                 <DataPoint
@@ -1538,14 +1547,9 @@ function ReviewWorkspace({
             <Button
               type="button"
               variant="secondary"
-              onClick={() =>
-                onHistory(
-                  success.decision === "Validated" ? "validated" : "returned",
-                  success.eventId,
-                )
-              }
+              onClick={onBrowse}
             >
-              View Validation History
+              Back to Pending Submissions
             </Button>
             <Button
               type="button"
@@ -2225,11 +2229,11 @@ function SummaryCard({
   onAction: () => void
 }) {
   return (
-    <section className="rounded-card bg-surface p-5 elevate">
-      <p className="text-sm font-semibold text-text-muted">{title}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums">{count}</p>
-      <Button type="button" variant="link" className="mt-4" onClick={onAction}>
-        {action}
+    <section className="msu-kpi-card flex flex-col rounded-card bg-surface p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-text">{count}</p>
+      <Button type="button" variant="link" className="mt-auto pt-4 self-start px-0" onClick={onAction}>
+        {action} <Icon name="arrowRight" size={14} />
       </Button>
     </section>
   )
@@ -2258,7 +2262,6 @@ export function SupervisorDashboardComplete({
   const pending = assigned.filter(
     (submission) => submission.status === "Submitted",
   )
-  const attention = assigned.filter(needsAttention)
   const decisions = assigned
     .flatMap((submission) =>
       decisionsFor(submission)
@@ -2269,187 +2272,106 @@ export function SupervisorDashboardComplete({
   const validated = decisions.filter(
     ({ decision }) => decision.decision === "Validated",
   )
-  const returned = decisions.filter(
-    ({ decision }) => decision.decision === "Returned",
-  )
-  const concerns = pending.filter(hasOpenAttendanceConcern)
   return (
     <div className="grid gap-6">
-      <div>
-        <PageHeader
-          title="Immediate Supervisor Dashboard"
-          subtitle="Monitor assigned employee submissions and recent validation activity."
-        />
-        <p className="mt-5 text-lg font-semibold">Welcome back, {user.name}</p>
-        <p className="mt-1 text-sm text-text-muted">
-          Immediate Supervisor
-        </p>
-      </div>
-      <PayrollTimeline
-        highlightRole="Immediate Supervisor"
-        data={buildRoleOverviewTimeline("Immediate Supervisor")}
+      <PageHeader
+        title="Immediate Supervisor Dashboard"
+        subtitle={`Welcome back, ${user.name}. Monitor assigned employee submissions and validation activity.`}
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <PayrollTimelineTracker
+        highlightRole="Immediate Supervisor"
+        selectorLabel="Linked Submission:"
+        emptyTitle="No employee payroll submissions assigned yet"
+        emptyDescription="Each timeline tracks a specific employee submission. Once an assigned employee submits payroll requirements, select it here to track its progress."
+        items={[...assigned]
+          .sort((a, b) => {
+            const aPend = a.status === "Submitted" ? 0 : 1
+            const bPend = b.status === "Submitted" ? 0 : 1
+            if (aPend !== bPend) return aPend - bPend
+            return b.submittedAt.localeCompare(a.submittedAt)
+          })
+          .map((sub): TrackablePayrollItem => {
+            const emp = employees.find((e) => e.employeeId === sub.employeeId)
+            const pType =
+              payrollConfig(sub.payrollTypeId)?.name ?? sub.payrollTypeId
+            const lastDec =
+              sub.supervisorDecisions?.[sub.supervisorDecisions.length - 1]
+            return {
+              id: sub.id,
+              label: `${sub.id} · ${emp?.name ?? sub.employeeId} · ${pType} · ${sub.period} (${sub.status})`,
+              data: buildSubmissionTimeline({
+                reference: sub.id,
+                payrollType: pType,
+                period: sub.period,
+                fund: emp?.fundSource,
+                subjectLabel: emp?.name ?? sub.employeeId,
+                status: sub.status,
+                submittedAt: sub.submittedAt,
+                submittedBy: emp?.name ?? sub.employeeId,
+                supervisorDecisionAt: lastDec?.recordedAt,
+                supervisorName: lastDec?.supervisor,
+                supervisorRemarks: lastDec?.remarks,
+                hrDecisionAt: sub.hrDecision?.reviewedAt,
+                hrReviewer: sub.hrDecision?.reviewedBy,
+                hrRemarks: sub.hrDecision?.remarks,
+                returnRemarks: lastDec?.remarks ?? sub.hrDecision?.remarks,
+              }),
+            }
+          })}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
         <SummaryCard
-          title="Pending Reviews"
+          title="Pending Submissions"
           count={pending.length}
-          action="View Pending"
+          action="Review Pending Submissions"
           onAction={() => onPending("awaiting")}
-        />
-        <SummaryCard
-          title="Needs Attention"
-          count={attention.length}
-          action="Review Issues"
-          onAction={() => onPending("attention")}
         />
         <SummaryCard
           title="Validated by You"
           count={validated.length}
-          action="View Validations"
-          onAction={() => onHistory("validated")}
+          action="Open Pending Queue"
+          onAction={() => onPending("awaiting")}
         />
-        <SummaryCard
-          title="Returned by You"
-          count={returned.length}
-          action="View Returns"
-          onAction={() => onHistory("returned")}
-        />
-      </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-card bg-surface p-5 elevate">
-          <SectionHeader
-            title="Submissions Awaiting Review"
-            action="View All"
-            onAction={() => onPending("awaiting")}
-          />
-          {pending.length ? (
-            <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-              {pending.slice(0, 5).map((submission) => {
-                const employee = employeeFor(submission, employees)
-                const requirements = requirementsFor(submission)
-                const missing = missingRequirements(submission)
-                return (
-                  <li
-                    key={submission.id}
-                    className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-                  >
-                    <div>
-                      <p className="font-semibold">
-                        {employee?.name ?? submission.employeeId}
-                      </p>
-                      <p className="mt-1 text-sm">
-                        {payrollConfig(submission.payrollTypeId)?.name ??
-                          submission.payrollTypeId}{" "}
-                        · {submission.period}
-                      </p>
-                      <p className="mt-1 text-xs text-text-muted">
-                        {hasChecklistConfiguration(submission)
-                          ? `${requirements.length - missing.length} of ${requirements.length} checklist items · `
-                          : "Checklist unavailable · "}
-                        {submission.status}
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => onReview(submission.id)}
-                    >
-                      Review Submission
-                    </Button>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <p className="mt-5 rounded-control bg-canvas p-6 text-center font-semibold">
-              No employee submissions currently require your review.
-            </p>
-          )}
-        </section>
-        <section className="rounded-card bg-surface p-5 elevate">
-          <SectionHeader title="Attendance Concerns" />
-          {concerns.length ? (
-            <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-              {concerns.slice(0, 5).map((submission) => {
-                const employee = employeeFor(submission, employees)
-                const concern = submission.attendanceConcern
-                return (
-                  <li
-                    key={submission.id}
-                    className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-                  >
-                    <div>
-                      <p className="font-semibold">
-                        {employee?.name ?? submission.employeeId}
-                      </p>
-                      <p className="mt-1 text-sm">
-                        {concern.attendanceDate ?? "Date unavailable"} ·{" "}
-                        {concern.logbookEntry
-                          ? concern.supervisorVerified
-                            ? "Resolved with Evidence"
-                            : "Logbook Evidence Available"
-                          : concern.hrReferral
-                            ? "Referred to HR"
-                            : "No Logbook Evidence"}
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => onReview(submission.id, "attendance")}
-                    >
-                      Review Concern
-                    </Button>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <p className="mt-5 rounded-control bg-canvas p-6 text-center font-semibold">
-              No attendance concerns currently require your review.
-            </p>
-          )}
-        </section>
       </div>
       <section className="rounded-card bg-surface p-5 elevate">
-        <SectionHeader title="Recent Validation Activity" />
-        {decisions.length ? (
+        <SectionHeader
+          title="Submissions Awaiting Review"
+          action="View All"
+          onAction={() => onPending("awaiting")}
+        />
+        {pending.length ? (
           <ul className="mt-5 divide-y divide-border rounded-control border border-border">
-            {decisions.slice(0, 5).map(({ submission, decision }) => {
+            {pending.slice(0, 6).map((submission) => {
               const employee = employeeFor(submission, employees)
+              const requirements = requirementsFor(submission)
+              const missing = missingRequirements(submission)
               return (
                 <li
-                  key={decision.id}
+                  key={submission.id}
                   className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
                 >
                   <div>
                     <p className="font-semibold">
-                      {employee?.name ?? submission.employeeId} ·{" "}
-                      {submission.id}
+                      {employee?.name ?? submission.employeeId}
                     </p>
                     <p className="mt-1 text-sm">
-                      {decision.decision} ·{" "}
-                      {dateTime.format(new Date(decision.recordedAt))}
+                      {payrollConfig(submission.payrollTypeId)?.name ??
+                        submission.payrollTypeId}{" "}
+                      · {submission.period}
                     </p>
-                    {decision.remarks && (
-                      <p className="mt-1 text-xs text-text-muted">
-                        {decision.remarks.slice(0, 100)}
-                      </p>
-                    )}
+                    <p className="mt-1 text-xs text-text-muted">
+                      {hasChecklistConfiguration(submission)
+                        ? `${requirements.length - missing.length} of ${requirements.length} checklist items · `
+                        : "Checklist unavailable · "}
+                      {submission.status}
+                    </p>
                   </div>
                   <Button
                     type="button"
-                    variant="link"
-                    onClick={() =>
-                      onHistory(
-                        decision.decision === "Validated"
-                          ? "validated"
-                          : "returned",
-                        decision.id,
-                      )
-                    }
+                    variant="secondary"
+                    onClick={() => onReview(submission.id)}
                   >
-                    View Details
+                    Review Submission
                   </Button>
                 </li>
               )
@@ -2457,23 +2379,9 @@ export function SupervisorDashboardComplete({
           </ul>
         ) : (
           <p className="mt-5 rounded-control bg-canvas p-6 text-center font-semibold">
-            No Supervisor review decisions have been recorded yet.
+            No employee submissions currently require your review.
           </p>
         )}
-      </section>
-      <section className="rounded-card bg-surface p-5 elevate">
-        <SectionHeader title="Quick Actions" />
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-          <Button type="button" onClick={() => onPending("awaiting")}>
-            Review Pending Submissions
-          </Button>
-          <Button type="button" variant="secondary" onClick={() => onHistory()}>
-            View Validation History
-          </Button>
-          <Button type="button" variant="secondary" onClick={onNotifications}>
-            View Notifications
-          </Button>
-        </div>
       </section>
     </div>
   )

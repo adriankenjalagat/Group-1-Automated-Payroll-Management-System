@@ -569,9 +569,12 @@ export function isChancellorPending(record: DvRecord) {
 export function chancellorReconciliation(record: DvRecord) {
   const amountMatches =
     record.amount !== null &&
-    record.amount === record.payrollSnapshot.netPay &&
-    record.payrollSnapshot.grossPay - record.payrollSnapshot.deductions ===
-      record.payrollSnapshot.netPay
+    Math.abs(record.amount - record.payrollSnapshot.netPay) < 0.01 &&
+    Math.abs(
+      record.payrollSnapshot.grossPay -
+        record.payrollSnapshot.deductions -
+        record.payrollSnapshot.netPay,
+    ) < 0.01
   const supportAvailable =
     record.supportingDocuments.length > 0 &&
     record.supportingDocuments.every((document) => document.available)
@@ -598,8 +601,10 @@ export function createDownstreamBundle(
   const blocked =
     missing.length > 0 ||
     record.amount === null ||
-    record.amount !== sourceTotal ||
-    (record.employeePayrollRows?.length ? bankTotal !== sourceTotal : false)
+    Math.abs(record.amount - sourceTotal) >= 0.01 ||
+    (record.employeePayrollRows?.length
+      ? Math.abs(bankTotal - sourceTotal) >= 0.01
+      : false)
   return {
     id: `${record.id}-DOWNSTREAM-R${record.currentRevision ?? 1}`,
     dvId: record.id,

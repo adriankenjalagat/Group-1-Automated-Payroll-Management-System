@@ -397,18 +397,22 @@ export function MySubmissions({
   return (
     <>
       <div className="grid gap-7 font-sans">
-        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <section className="flex flex-col gap-4 border-b border-border/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
+            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.09em] text-gold mb-1.5">
+              <span className="inline-block size-1.5 rounded-full bg-gold" aria-hidden="true" />
+              MSU–Naawan · Employee Portal
+            </p>
             <p
               id="page-title"
               role="heading"
               aria-level={1}
               tabIndex={-1}
-              className="text-2xl font-semibold leading-tight text-balance sm:text-3xl"
+              className="text-2xl font-bold tracking-tight leading-tight text-balance sm:text-[1.75rem] text-text"
             >
               My Submissions
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-text-muted">
+            <p className="mt-1.5 text-sm leading-relaxed text-text-muted">
               View and manage your payroll document submissions.
             </p>
           </div>

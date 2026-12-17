@@ -5,9 +5,10 @@ import type { MockUser } from "../auth/mockData"
 import type { HrEmployee } from "./hr/hrData"
 import { StatusBadge, type Submission } from "./MySubmissions"
 import {
-  PayrollTimeline,
-  buildRoleOverviewTimeline,
+  PayrollTimelineTracker,
+  buildPayslipTimeline,
   buildSubmissionTimeline,
+  type TrackablePayrollItem,
 } from "./shared/PayrollTimeline"
 import { STAGES } from "./SubmissionStatus"
 import type { PayslipRecord } from "./MyPayslips"
@@ -32,20 +33,14 @@ const formatDate = (iso: string) =>
 
 const quickActions = [
   {
-    label: "Submit Requirements",
-    detail: "Upload documents for an open payroll period",
+    label: "My Submissions & Official HR Forms",
+    detail: "Upload documents or preview/print official MSU–Naawan HR forms",
     icon: "clipboard" as IconName,
     page: "submissions",
   },
   {
-    label: "Track Submission",
-    detail: "Follow your verification progress",
-    icon: "clock" as IconName,
-    page: "status",
-  },
-  {
     label: "View Payslips",
-    detail: "Open payslips from released payrolls",
+    detail: "Open and print payslips from released payrolls",
     icon: "mail" as IconName,
     page: "payslips",
   },
@@ -232,28 +227,42 @@ export function EmployeeDashboard({
 
   return (
     <div className="grid gap-6 font-sans">
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <span className="inline-flex items-center gap-2 rounded-full bg-info-soft px-3 py-1 text-xs font-semibold leading-none text-primary">
-            <Icon name="user" size={14} />
-            Employee workspace
-          </span>
-          <p
-            id="page-title"
-            role="heading"
-            aria-level={1}
-            tabIndex={-1}
-            className="mt-3 text-2xl font-semibold leading-tight text-balance sm:text-3xl"
-          >
-            Welcome back, {firstName}
-          </p>
-          <p className="mt-1 text-sm font-semibold leading-snug text-text">
-            {employee ? `${employee.name} · ${employee.employeeId}` : user.name}
-          </p>
-          <p className="mt-2 max-w-2xl text-sm font-normal leading-relaxed text-text-muted text-pretty">
-            Here&apos;s an overview of your payroll requirements and
-            submissions.
-          </p>
+      <section className="msu-banner relative overflow-hidden rounded-card p-6 sm:p-7 text-white shadow-md">
+        <div className="h-[3px] w-full msu-gold-stripe absolute top-0 left-0" aria-hidden="true" />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.1em] text-[#e5b74a]">
+              <span className="size-1.5 rounded-full bg-[#e5b74a]" />
+              MSU–Naawan · Employee Self-Service Portal
+            </p>
+            <p
+              id="page-title"
+              role="heading"
+              aria-level={1}
+              tabIndex={-1}
+              className="mt-2 text-2xl font-bold tracking-tight leading-tight text-balance sm:text-3xl text-white"
+            >
+              Welcome back, {firstName}
+            </p>
+            <p className="mt-1.5 text-sm font-medium text-slate-200">
+              {employee
+                ? `${employee.name} · ${employee.employeeId}${employee.office ? ` · ${employee.office}` : ""}`
+                : user.name}
+            </p>
+            <p className="mt-1.5 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-300/85">
+              Submit your monthly payroll requirements, monitor approval progress, and access official released payslips.
+            </p>
+          </div>
+          {employee && (
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-white">
+                {employee.classification} · {employee.employmentType}
+              </span>
+              <span className="rounded-full border border-[#e5b74a]/40 bg-[#e5b74a]/15 px-3 py-1 text-xs font-semibold text-[#f3ce74]">
+                Fund {employee.fundSource}
+              </span>
+            </div>
+          )}
         </div>
       </section>
 
@@ -270,7 +279,7 @@ export function EmployeeDashboard({
       {config && (
         <section
           aria-label="Your Assigned Payroll Submission Prompt"
-          className="elevate rounded-card bg-surface p-5 sm:p-6 border border-primary/25 grid gap-4"
+          className="elevate rounded-card bg-surface p-5 sm:p-6 border-l-4 border-l-gold grid gap-4"
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
@@ -339,63 +348,94 @@ export function EmployeeDashboard({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 border-t border-border pt-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5">
-                Mandatory Documents for Your Payroll Type
-              </p>
-              <ul className="grid gap-1.5">
-                {config.documents
-                  .filter((d) => d.applicability === "mandatory")
-                  .map((doc) => (
-                    <li
-                      key={doc.id}
-                      className="flex items-center gap-2 text-sm text-text"
-                    >
-                      <Icon
-                        name="check"
-                        size={15}
-                        className="text-success shrink-0"
-                      />
-                      <span className="font-medium">{doc.name}</span>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-1.5">
-                Conditional (Only If Applicable)
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {config.documents
-                  .filter((d) => d.applicability === "conditional")
-                  .map((doc) => (
-                    <span
-                      key={doc.id}
-                      className="rounded-full bg-canvas border border-border px-2.5 py-0.5 text-xs text-text-muted"
-                    >
-                      {doc.name}
-                    </span>
-                  ))}
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3.5">
+            <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              {config.documents
+                .filter((d) => d.applicability === "mandatory")
+                .map((doc) => (
+                  <li
+                    key={doc.id}
+                    className="flex items-center gap-1.5 text-xs sm:text-sm text-text"
+                  >
+                    <Icon
+                      name="check"
+                      size={14}
+                      className="text-success shrink-0"
+                    />
+                    <span className="font-medium">{doc.name}</span>
+                  </li>
+                ))}
+            </ul>
+            {config.documents.some((d) => d.applicability === "conditional") && (
+              <details className="text-xs text-text-muted">
+                <summary className="cursor-pointer font-semibold text-primary hover:underline underline-offset-4 select-none">
+                  Conditional requirements (if applicable)
+                </summary>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {config.documents
+                    .filter((d) => d.applicability === "conditional")
+                    .map((doc) => (
+                      <span
+                        key={doc.id}
+                        className="rounded-full bg-canvas border border-border px-2.5 py-0.5 text-xs text-text-muted"
+                      >
+                        {doc.name}
+                      </span>
+                    ))}
+                </div>
+              </details>
+            )}
           </div>
         </section>
       )}
 
-      <PayrollTimeline
+      <PayrollTimelineTracker
+        single
         highlightRole="Employee"
-        data={
-          submissions[0]
-            ? buildSubmissionTimeline({
-                reference: submissions[0].id,
-                status: submissions[0].status,
-                submittedAt: submissions[0].submittedOn,
+        emptyTitle="No active payroll submission yet"
+        emptyDescription="Once you submit your payroll requirements, your active payroll timeline will appear here."
+        items={(() => {
+          const items: TrackablePayrollItem[] = submissions.map((sub) => {
+            const matchedSlip = releasedPayslips.find(
+              (ps) => ps.period.toLowerCase() === sub.period.toLowerCase(),
+            )
+            return {
+              id: `sub-${sub.id}`,
+              label: `${sub.id} · ${sub.payrollType} · ${sub.period} (${matchedSlip ? "Released" : sub.status})`,
+              data: buildSubmissionTimeline({
+                reference: sub.id,
+                payrollReference: matchedSlip?.id,
+                payrollType: sub.payrollType,
+                period: sub.period,
+                subjectLabel: employee?.name ?? user.name,
+                status: matchedSlip ? "Released" : sub.status,
+                submittedAt: sub.submittedOn,
                 submittedBy: employee?.name ?? user.name,
-                returnRemarks: submissions[0].returnInfo?.remarks,
+                returnRemarks: sub.returnInfo?.remarks,
+                releasedAt: matchedSlip?.releaseDate,
+              }),
+            }
+          })
+          const coveredPeriods = new Set(
+            submissions.map((s) => s.period.toLowerCase()),
+          )
+          for (const ps of releasedPayslips) {
+            if (!coveredPeriods.has(ps.period.toLowerCase())) {
+              items.push({
+                id: `ps-${ps.id}`,
+                label: `${ps.id} · ${ps.payrollType} · ${ps.period} (Released)`,
+                data: buildPayslipTimeline({
+                  reference: ps.id,
+                  payrollReference: ps.id,
+                  payrollType: ps.payrollType,
+                  period: ps.period,
+                  releasedAt: ps.releaseDate,
+                }),
               })
-            : buildRoleOverviewTimeline("Employee")
-        }
+            }
+          }
+          return items
+        })()}
       />
 
       <section
@@ -409,7 +449,7 @@ export function EmployeeDashboard({
             variant="secondary"
             onClick={() => onNavigate(item.page, item.id)}
             aria-label={`${item.label}: ${item.value}. ${item.note}`}
-            className="group h-auto min-h-36 w-full items-stretch rounded-card border-0 bg-surface p-5 text-left elevate transition-transform duration-150 hover:-translate-y-0.5 hover:bg-surface"
+            className="group msu-kpi-card h-auto min-h-36 w-full items-stretch rounded-card bg-surface p-5 text-left hover:-translate-y-0.5 hover:bg-surface"
           >
             <span className="flex w-full flex-col">
               <div className="flex items-start justify-between gap-4">
@@ -832,10 +872,10 @@ export function EmployeeDashboard({
       </div>
 
       <section>
-        <SectionTitle detail="Go directly to your most-used employee tasks">
+        <SectionTitle detail="Go directly to your employee payroll actions">
           Quick Actions
         </SectionTitle>
-        <div className="mt-4 grid gap-4 md:grid-cols-3">
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
           {quickActions.map((action, index) => (
             <Button
               key={action.label}
