@@ -140,8 +140,8 @@ export function DevUserSwitcher({
         if (!res.token || !res.user) {
           throw new Error("Incomplete login response from server.")
         }
-        localStorage.setItem("msu_token", res.token)
-        localStorage.setItem("msu_user", JSON.stringify(res.user))
+        sessionStorage.setItem("msu_token", res.token)
+        sessionStorage.setItem("msu_user", JSON.stringify(res.user))
         onSwitchUser(res.user)
         setOpen(false)
       } catch (err) {

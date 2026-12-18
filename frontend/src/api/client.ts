@@ -39,7 +39,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const { body, headers, ...rest } = options
 
-  const token = typeof window !== 'undefined' ? localStorage.getItem('msu_token') : null
+  const token = typeof window !== 'undefined' ? sessionStorage.getItem('msu_token') : null
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
 
   const requestHeaders: Record<string, string> = {
@@ -67,8 +67,8 @@ export async function apiRequest<T>(
       !cleanEndpoint.startsWith('/auth/') &&
       typeof window !== 'undefined'
     ) {
-      localStorage.removeItem('msu_token')
-      localStorage.removeItem('msu_user')
+      sessionStorage.removeItem('msu_token')
+      sessionStorage.removeItem('msu_user')
       window.dispatchEvent(new CustomEvent('msu-auth-expired', { detail: message }))
     }
     throw new Error(message)

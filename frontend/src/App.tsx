@@ -44,6 +44,8 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
                 type="button"
                 onClick={() => {
                   try {
+                    sessionStorage.removeItem('msu_token')
+                    sessionStorage.removeItem('msu_user')
                     localStorage.removeItem('msu_token')
                     localStorage.removeItem('msu_user')
                   } catch {

@@ -37,8 +37,8 @@ export function SignIn({
       if (remember) localStorage.setItem(REMEMBER_KEY, identifier.trim())
       else localStorage.removeItem(REMEMBER_KEY)
       if (response.token) {
-        localStorage.setItem('msu_token', response.token)
-        localStorage.setItem('msu_user', JSON.stringify(response.user))
+        sessionStorage.setItem('msu_token', response.token)
+        sessionStorage.setItem('msu_user', JSON.stringify(response.user))
       }
       return onSuccess(response.user)
     } catch (err) {
