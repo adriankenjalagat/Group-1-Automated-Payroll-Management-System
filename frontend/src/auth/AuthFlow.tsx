@@ -57,11 +57,11 @@ function isTokenExpired(token: string | null): boolean {
 
 function getInitialAuth(): { user: MockUser | null; view: View; role: Role } {
   try {
-    const token = localStorage.getItem("msu_token")
-    const raw = localStorage.getItem("msu_user")
+    const token = sessionStorage.getItem("msu_token")
+    const raw = sessionStorage.getItem("msu_user")
     if (isTokenExpired(token)) {
-      localStorage.removeItem("msu_token")
-      localStorage.removeItem("msu_user")
+      sessionStorage.removeItem("msu_token")
+      sessionStorage.removeItem("msu_user")
       return { user: null, role: "Employee", view: "signIn" }
     }
     if (raw) {
@@ -98,8 +98,8 @@ export function AuthFlow() {
   useEffect(() => {
     const handleAuthExpired = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail
-      localStorage.removeItem("msu_token")
-      localStorage.removeItem("msu_user")
+      sessionStorage.removeItem("msu_token")
+      sessionStorage.removeItem("msu_user")
       setSessionNotice(detail || "Your session is invalid or expired. Please sign in again.")
       setUser(null)
       setView("signIn")
@@ -120,7 +120,7 @@ export function AuthFlow() {
   }, [])
 
   useEffect(() => {
-    const token = localStorage.getItem("msu_token")
+    const token = sessionStorage.getItem("msu_token")
     if (!user || isTokenExpired(token)) return
     let active = true
     authApi
@@ -129,7 +129,7 @@ export function AuthFlow() {
         if (!active || !res?.user) return
         setUser((prev) => {
           const merged = prev ? { ...prev, ...res.user } : res.user
-          localStorage.setItem("msu_user", JSON.stringify(merged))
+          sessionStorage.setItem("msu_user", JSON.stringify(merged))
           if (merged.profilePhoto && merged.username) {
             localStorage.setItem(`msu_profile_photo_${merged.username}`, merged.profilePhoto)
           }
@@ -143,6 +143,8 @@ export function AuthFlow() {
   }, [user?.username])
 
   const signOut = () => {
+    sessionStorage.removeItem("msu_user")
+    sessionStorage.removeItem("msu_token")
     localStorage.removeItem("msu_user")
     localStorage.removeItem("msu_token")
     setSessionNotice("")

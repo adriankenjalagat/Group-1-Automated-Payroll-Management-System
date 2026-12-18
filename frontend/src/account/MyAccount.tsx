@@ -41,7 +41,7 @@ function readStoredPhoto(username: string): string | null {
   try {
     const direct = localStorage.getItem(`msu_profile_photo_${username}`)
     if (direct) return direct
-    const rawUser = localStorage.getItem('msu_user')
+    const rawUser = sessionStorage.getItem('msu_user')
     if (rawUser) {
       const parsed = JSON.parse(rawUser) as MockUser
       if (parsed?.username === username && parsed.profilePhoto) return parsed.profilePhoto
@@ -60,12 +60,12 @@ function persistLocalPhoto(username: string, photo: string | null) {
     } else {
       localStorage.removeItem(`msu_profile_photo_${username}`)
     }
-    const rawUser = localStorage.getItem('msu_user')
+    const rawUser = sessionStorage.getItem('msu_user')
     if (rawUser) {
       const parsed = JSON.parse(rawUser) as MockUser
       if (parsed?.username === username) {
         const updated: MockUser = { ...parsed, profilePhoto: photo || undefined }
-        localStorage.setItem('msu_user', JSON.stringify(updated))
+        sessionStorage.setItem('msu_user', JSON.stringify(updated))
         window.dispatchEvent(new CustomEvent('msu-user-updated', { detail: updated }))
         return
       }
@@ -144,7 +144,7 @@ function ProfilePhoto({
       const dataUrl = await fileToProfileDataUrl(file)
       setUrl(dataUrl)
       persistLocalPhoto(username, dataUrl)
-      if (localStorage.getItem('msu_token')) {
+      if (sessionStorage.getItem('msu_token')) {
         await authApi.updateProfilePhoto(dataUrl)
       }
       setSavedNotice('Profile photo saved.')
@@ -163,7 +163,7 @@ function ProfilePhoto({
     try {
       setUrl(null)
       persistLocalPhoto(username, null)
-      if (localStorage.getItem('msu_token')) {
+      if (sessionStorage.getItem('msu_token')) {
         await authApi.updateProfilePhoto(null)
       }
       setSavedNotice('Profile photo removed.')

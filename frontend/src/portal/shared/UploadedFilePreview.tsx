@@ -29,7 +29,7 @@ export function UploadedFilePreview({
       storedFilename || filename,
     )
     const token =
-      typeof window !== "undefined" ? localStorage.getItem("msu_token") : null
+      typeof window !== "undefined" ? sessionStorage.getItem("msu_token") : null
 
     fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
