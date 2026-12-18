@@ -22,7 +22,6 @@ import {
 } from './config'
 
 const STEPS = ['Payroll Details', 'Document Requirements', 'Review & Submit'] as const
-const NO_PERIOD_MESSAGE = 'Select a payroll period to continue.'
 
 type Draft = {
   period: string

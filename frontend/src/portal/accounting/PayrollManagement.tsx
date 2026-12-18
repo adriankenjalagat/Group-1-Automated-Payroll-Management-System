@@ -13,13 +13,11 @@ import {
   payrollConfigurationRefs,
   type FundSource,
   type HrEmployee,
-  type PayBasis,
 } from "../hr/hrData"
 import type { AttendanceModuleState } from "../hr/attendanceData"
 import type { TransmittalRecord } from "../hr/Transmittals"
 import { Pagination, usePaged } from "../hr/ui"
 import {
-  accountingDemoSources,
   draftTotals,
   evaluateSource,
   rowTotals,
@@ -390,7 +388,7 @@ function CreateWorkflow({
   drafts,
   sources,
   employees,
-  attendance,
+  attendance: _attendance,
   initialSetup,
   onCancel,
   onExisting,
@@ -1290,7 +1288,7 @@ function AdjustmentDialog({
 function CorrectionDialog({
   draft,
   row,
-  user,
+  user: _user,
   onClose,
   onSave,
 }: {
@@ -1409,7 +1407,7 @@ function CorrectionDialog({
 
 function PayrollDetails({
   draft,
-  allSources,
+  allSources: _allSources,
   user,
   onBack,
   onUpdate,

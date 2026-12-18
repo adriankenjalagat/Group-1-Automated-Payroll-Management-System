@@ -25,7 +25,6 @@ import {
   type CostCenterApprovalRequest,
   type CostCenterDecision,
   type CostCenterDecisionKind,
-  type CostCenterDocumentType,
   type CostCenterEmployeePay,
   type CostCenterNotification,
   type CostCenterSupportingDocument,
@@ -268,13 +267,13 @@ function SummaryCard({
 
 export function CostCenterDashboard({
   requests,
-  history,
+  history: _history,
   budgetDocuments = [],
   dvRecords = [],
   user,
   onPending,
   onReview,
-  onHistory,
+  onHistory: _onHistory,
 }: {
   requests: CostCenterApprovalRequest[]
   history: CostCenterDecision[]
@@ -747,7 +746,7 @@ function PayBreakdown({
 export function CostCenterReview({
   selectedId,
   onBrowse,
-  onHistory,
+  onHistory: _onHistory,
   ...props
 }: SharedProps & {
   selectedId: string | null
@@ -757,9 +756,7 @@ export function CostCenterReview({
   const {
     requests,
     setRequests,
-    history,
     setHistory,
-    notifications,
     setNotifications,
     user,
   } = props

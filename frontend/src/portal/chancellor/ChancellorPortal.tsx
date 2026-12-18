@@ -229,7 +229,7 @@ function ReviewWorkspace({
   setRecords,
   user,
   onClose,
-  onHistory,
+  onHistory: _onHistory,
   onNext,
   onDashboard,
 }: {
@@ -1585,7 +1585,7 @@ export function ChancellorDashboard({
   records,
   user,
   onReview,
-  onHistory,
+  onHistory: _onHistory,
 }: {
   records: DvRecord[]
   user: MockUser

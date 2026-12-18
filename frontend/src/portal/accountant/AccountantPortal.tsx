@@ -179,12 +179,6 @@ function decisionsFor(record: DvRecord) {
   return record.accountantDecisions ?? []
 }
 
-function latestDecision(record: DvRecord) {
-  return [...decisionsFor(record)].sort((a, b) =>
-    b.recordedAt.localeCompare(a.recordedAt),
-  )[0]
-}
-
 function pendingForAccountant(record: DvRecord) {
   const routing = record.activeRoutingInstance
   const alreadyDecided =
@@ -345,7 +339,7 @@ function DvDetail({
   user,
   setRecords,
   onClose,
-  onHistory,
+  onHistory: _onHistory,
   onPending,
   setNotifications,
 }: {
@@ -1976,8 +1970,8 @@ export function AccountantDashboard({
   records,
   user,
   onReview,
-  onHistory,
-  onNotifications,
+  onHistory: _onHistory,
+  onNotifications: _onNotifications,
 }: {
   records: DvRecord[]
   user: MockUser

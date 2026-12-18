@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { Alert, Button, Icon, TextField, type IconName } from "../../MsuPayroll"
-import { Modal, SelectField, Tag } from "../../admin/ui"
+import { Modal, SelectField } from "../../admin/ui"
 import { demoFlag } from "../demoFlags"
 import { Pagination, usePaged } from "./ui"
 import { UploadedFilePreview } from "../shared/UploadedFilePreview"
@@ -17,7 +17,6 @@ import {
 import {
   currentAssignment,
   payrollConfig,
-  type EmployeeClassification,
   type HrEmployee,
 } from "./hrData"
 

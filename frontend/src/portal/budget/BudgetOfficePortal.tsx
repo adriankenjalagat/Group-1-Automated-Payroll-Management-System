@@ -15,7 +15,6 @@ import type { DvRecord } from "../accounting/dvData"
 import { OfficialOrasBurasForm } from "../shared/msuTemplates"
 import {
   COST_CENTER_SIGNATORY_ACCOUNT_ID,
-  demoCostCenterAlpha,
   type CostCenterApprovalRequest,
   type CostCenterDecision,
   type CostCenterNotification,
@@ -639,17 +638,17 @@ export function BudgetPreparation({
   payrolls,
   documents,
   setDocuments,
-  costCenterRequests,
+  costCenterRequests: _costCenterRequests,
   setCostCenterRequests,
   setCostCenterNotifications,
-  notifications,
+  notifications: _notifications,
   setNotifications,
   user,
   selectedPayrollId,
   selectedDocumentId,
   onBrowse,
-  onTrack,
-  onHistory,
+  onTrack: _onTrack,
+  onHistory: _onHistory,
 }: BudgetSharedProps & {
   selectedPayrollId: string | null
   selectedDocumentId: string | null
@@ -2389,14 +2388,14 @@ function SummaryCard({
 export function BudgetDashboard({
   payrolls,
   documents,
-  costCenterRequests,
+  costCenterRequests: _costCenterRequests,
   dvRecords = [],
   user,
   onApproved,
   onPrepare,
   onReview,
-  onTrack,
-  onHistory,
+  onTrack: _onTrack,
+  onHistory: _onHistory,
 }: {
   payrolls: BudgetApprovedPayroll[]
   documents: BudgetDocument[]

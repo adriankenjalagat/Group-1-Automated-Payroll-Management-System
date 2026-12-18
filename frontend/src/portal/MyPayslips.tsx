@@ -1,9 +1,7 @@
-import clsx from "clsx"
 import { useEffect, useMemo, useState } from "react"
 import { Alert, Button, Icon, TextField } from "../MsuPayroll"
-import { SelectField, Tag } from "../admin/ui"
+import { SelectField } from "../admin/ui"
 import type { EmployeeRecord } from "./newSubmission/config"
-import { demoFlag } from "./demoFlags"
 import {
   PayrollTimeline,
   buildPayslipTimeline,
@@ -34,8 +32,6 @@ export type PayslipRecord = {
   deductions?: LineItem[]
   netPay?: number
 }
-
-const TYPE = "Payroll for Permanent Staff Employees"
 
 export const payslipRecords: PayslipRecord[] = []
 

@@ -282,7 +282,7 @@ export function buildSubmissionTimeline(params: {
   returnRemarks?: string
 }): PayrollTimelineData {
   const { status } = params
-  let activeIndex = 1 // Waiting on Supervisor Validation by default once submitted
+  let activeIndex: number
   let returned = false
   let completedAll = false
 
@@ -404,7 +404,7 @@ export function buildPayrollTimeline(params: {
   updatedAt?: string
   returnRemarks?: string
 }): PayrollTimelineData {
-  let activeIndex = 4
+  let activeIndex: number
   let returned = false
   let completedAll = false
 
@@ -583,7 +583,7 @@ export function buildBudgetTimeline(params: {
   hasDv?: boolean
   released?: boolean
 }): PayrollTimelineData {
-  let activeIndex = 6
+  let activeIndex: number
   let returned = false
   let completedAll = false
 
@@ -635,7 +635,7 @@ export function buildDvTimeline(params: {
   chancellorApprovedAt?: string
   returnRemarks?: string
 }): PayrollTimelineData {
-  let activeIndex = 8
+  let activeIndex: number
   let returned = false
   let completedAll = false
 

@@ -253,12 +253,6 @@ function decisionsFor(submission: VerificationSubmission) {
   return submission.supervisorDecisions ?? []
 }
 
-function latestDecision(submission: VerificationSubmission) {
-  return [...decisionsFor(submission)].sort((a, b) =>
-    b.recordedAt.localeCompare(a.recordedAt),
-  )[0]
-}
-
 function reviewable(submission: VerificationSubmission) {
   return ["Submitted", "Incomplete", "Late"].includes(submission.status)
 }
@@ -515,7 +509,6 @@ function ReviewWorkspace({
     setNotifications,
     onSubmissionChanged,
     onBrowse,
-    onHistory,
     onNext,
     initialSection,
   } = props
@@ -2245,8 +2238,8 @@ export function SupervisorDashboardComplete({
   user,
   onPending,
   onReview,
-  onHistory,
-  onNotifications,
+  onHistory: _onHistory,
+  onNotifications: _onNotifications,
 }: {
   submissions: VerificationSubmission[]
   employees: HrEmployee[]

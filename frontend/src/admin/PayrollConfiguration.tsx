@@ -1,8 +1,8 @@
 import clsx from 'clsx'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { payrollRequirementsApi } from '../api/payrollRequirements'
-import { Alert, Button, Icon, TextField, type IconName } from '../MsuPayroll'
-import { Modal, SelectField, Tag } from './ui'
+import { Alert, Button, Icon, TextField } from '../MsuPayroll'
+import { Modal, SelectField } from './ui'
 
 type Classification = 'Faculty' | 'Staff'
 type RequirementType = 'Mandatory' | 'Conditional'
