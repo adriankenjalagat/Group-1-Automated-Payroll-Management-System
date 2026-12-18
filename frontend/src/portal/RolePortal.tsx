@@ -2178,9 +2178,33 @@ export function RolePortal({
         ? items
         : [result.audit, ...items],
     )
+    const matchedDraft = payrollDrafts.find((d) => d.id === result.record.id)
+    const enrichedPayslips = result.payslips.map((ps) => {
+      const empRow = matchedDraft?.rows.find(
+        (r) => r.employeeId === ps.employeeId,
+      )
+      if (!empRow) return ps
+      const earnings: { name: string; amount: number }[] = []
+      if ((empRow.basicPay ?? 0) > 0) {
+        earnings.push({ name: "Basic Pay", amount: empRow.basicPay ?? 0 })
+      }
+      for (const adj of empRow.adjustments) {
+        if (adj.amount > 0) {
+          earnings.push({ name: adj.type || adj.reason || "Adjustment", amount: adj.amount })
+        }
+      }
+      const itemizedDeductions = empRow.deductions
+        .filter((d) => d.amount > 0)
+        .map((d) => ({ name: d.name, amount: d.amount }))
+      return {
+        ...ps,
+        earnings: earnings.length ? earnings : ps.earnings,
+        deductions: itemizedDeductions.length ? itemizedDeductions : ps.deductions,
+      }
+    })
     setPublishedPayslips((items) => [
       ...items,
-      ...result.payslips.filter(
+      ...enrichedPayslips.filter(
         (payslip) => !items.some((item) => item.id === payslip.id),
       ),
     ])

@@ -506,6 +506,10 @@ export const payrollService = {
       undertimeMinutes?: number
       adjustments?: number
       otherDeductions?: DeductionItem[]
+      grossPay?: number
+      deductions?: number
+      netPay?: number
+      draftMeta?: any
     },
     actingUserId?: number | null,
     ip?: string | null,
@@ -522,22 +526,80 @@ export const payrollService = {
       throw err
     }
 
-    const newBreakdown = computePayroll({
-      monthlySalary: existing.basicPay || existing.grossPay || 25000,
-      payBasis: (existing.payBasis as any) || 'Monthly',
-      classification: 'Staff',
-      employmentType: 'Permanent',
-      daysWorked: data.daysWorked,
-      absences: data.absences,
-      latenessMinutes: data.latenessMinutes,
-      undertimeMinutes: data.undertimeMinutes,
-      adjustments: data.adjustments,
-      otherDeductions: data.otherDeductions,
-    })
-
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
+
+      // Draft row / deduction / adjustment update path: preserve existing breakdown & workflow while updating totals + draftMeta
+      if (
+        data.draftMeta !== undefined ||
+        data.grossPay !== undefined ||
+        data.deductions !== undefined ||
+        data.netPay !== undefined
+      ) {
+        const curRes = await client.query(`SELECT breakdown, gross_pay, total_deductions, net_pay FROM payrolls WHERE id = $1`, [id])
+        const curRow = curRes.rows[0] || {}
+        const curBreakdown =
+          curRow.breakdown && typeof curRow.breakdown === 'object' && !Array.isArray(curRow.breakdown)
+            ? curRow.breakdown
+            : {}
+
+        const nextGross =
+          data.grossPay !== undefined ? Math.round(Number(data.grossPay) * 100) / 100 : parseFloat(curRow.gross_pay) || existing.grossPay
+        const nextDeductions =
+          data.deductions !== undefined
+            ? Math.round(Number(data.deductions) * 100) / 100
+            : parseFloat(curRow.total_deductions) || existing.deductions
+        const nextNet =
+          data.netPay !== undefined
+            ? Math.round(Number(data.netPay) * 100) / 100
+            : Math.max(0, Math.round((nextGross - nextDeductions) * 100) / 100)
+
+        const mergedBreakdown = {
+          ...curBreakdown,
+          grossPay: nextGross,
+          totalDeductions: nextDeductions,
+          netPay: nextNet,
+          ...(data.draftMeta !== undefined ? { draftMeta: data.draftMeta } : {}),
+        }
+
+        await client.query(
+          `UPDATE payrolls
+           SET gross_pay = $1,
+               total_deductions = $2,
+               net_pay = $3,
+               breakdown = $4::jsonb,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $5`,
+          [nextGross, nextDeductions, nextNet, JSON.stringify(mergedBreakdown), id],
+        )
+
+        await auditService.logAction(
+          actingUserId || null,
+          `Updated payroll draft #${id} (Gross: ${nextGross}, Deductions: ${nextDeductions}, Net: ${nextNet})`,
+          { payrollId: id, action: data.action, reason: data.reason, grossPay: nextGross, deductions: nextDeductions, netPay: nextNet },
+          ip || null,
+          'PAYROLL',
+          id,
+        )
+
+        await client.query('COMMIT')
+        return (await payrollService.findById(id))!
+      }
+
+      const newBreakdown = computePayroll({
+        monthlySalary: existing.basicPay || existing.grossPay || 25000,
+        payBasis: (existing.payBasis as any) || 'Monthly',
+        classification: 'Staff',
+        employmentType: 'Permanent',
+        daysWorked: data.daysWorked,
+        absences: data.absences,
+        latenessMinutes: data.latenessMinutes,
+        undertimeMinutes: data.undertimeMinutes,
+        adjustments: data.adjustments,
+        otherDeductions: data.otherDeductions,
+      })
+
       await client.query(
         `UPDATE payrolls
          SET days_worked = COALESCE($1, days_worked),

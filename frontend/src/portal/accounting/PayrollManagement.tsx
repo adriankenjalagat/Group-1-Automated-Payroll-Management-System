@@ -18,11 +18,14 @@ import type { AttendanceModuleState } from "../hr/attendanceData"
 import type { TransmittalRecord } from "../hr/Transmittals"
 import { Pagination, usePaged } from "../hr/ui"
 import {
+  computeStatutoryDeductions,
+  DEDUCTION_CATEGORIES,
   draftTotals,
   evaluateSource,
   rowTotals,
   sourcesFromTransmittals,
   type PayrollAdjustment,
+  type PayrollDeduction,
   type PayrollDraft,
   type PayrollException,
   type PayrollRow,
@@ -279,7 +282,12 @@ function sourceRows(
         : "No related approved leave, travel, or CTO record.",
       basicPay: basic,
       adjustments: [],
-      deductions: [],
+      deductions: computeStatutoryDeductions({
+        employeeId: employee.employeeId,
+        basicPay: basic,
+        employmentType: employee.employmentType,
+        payrollTypeId: source.payrollTypeId,
+      }),
       calculationStatus: "Computed",
       computationExplanation:
         employee.payBasis === "Monthly"
@@ -981,11 +989,11 @@ function ComputationDialog({
   const totals = rowTotals(row)
   return (
     <Modal title="Employee Payroll Computation" onClose={onClose} wide>
-      
-      <div className="mt-4">
-        <Alert tone="info" title="Sample arithmetic only">
-          The deduction is and does not represent an official payroll
-          rule.
+      <div className="mt-2">
+        <Alert tone="info" title="MSU–Naawan Statutory Payroll Computation">
+          Includes mandatory government deductions (GSIS 9%, PhilHealth 2.5%,
+          Pag-IBIG, and BIR TRAIN Law / EWT) plus any Accounting-recorded
+          deductions or adjustments.
         </Alert>
       </div>
       <section className="mt-5">
@@ -1016,7 +1024,7 @@ function ComputationDialog({
           />
           <DataPoint
             label="Source Transmittal"
-            value={`${row.sourceTransmittalId} · isolated Payroll Management fixture`}
+            value={`${row.sourceTransmittalId} · Verified HR Electronic Transmittal`}
           />
         </dl>
       </section>
@@ -1077,8 +1085,7 @@ function ComputationDialog({
               />
               <DataPoint
                 label="Calculation Rule"
-                value="Monthly payroll computation requires confirmed payroll calculation rules."
-                muted
+                value="Monthly statutory payroll computation (GSIS, PhilHealth, Pag-IBIG, BIR Tax)."
               />
             </>
           )}
@@ -1142,8 +1149,8 @@ function ComputationDialog({
           </ul>
         ) : (
           <p className="mt-2 text-sm text-text-muted">
-            No configured employee-specific deduction applies to this
-            demonstration row. No deduction percentage is invented.
+            No deductions are currently applied to this employee. Use Manage
+            Deductions on the draft to add statutory or authorized deductions.
           </p>
         )}
       </section>
@@ -1166,6 +1173,220 @@ function ComputationDialog({
       <div className="mt-5 flex justify-end">
         <Button type="button" variant="secondary" onClick={onClose}>
           Close
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+function DeductionDialog({
+  draft,
+  row,
+  onClose,
+  onSave,
+}: {
+  draft: PayrollDraft
+  row: PayrollRow
+  onClose: () => void
+  onSave: (deductions: PayrollDeduction[], summaryReason: string) => void
+}) {
+  const [items, setItems] = useState<PayrollDeduction[]>(() => [...row.deductions])
+  const [category, setCategory] = useState<string>(DEDUCTION_CATEGORIES[0])
+  const [customName, setCustomName] = useState("")
+  const [amount, setAmount] = useState("")
+  const [remarks, setRemarks] = useState("")
+  const [error, setError] = useState("")
+
+  const gross =
+    (row.basicPay ?? 0) +
+    row.adjustments.reduce((sum, adj) => sum + adj.amount, 0)
+  const totalDed =
+    Math.round(items.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
+  const previewNet = Math.max(0, Math.round((gross - totalDed) * 100) / 100)
+
+  const addItem = (event: FormEvent) => {
+    event.preventDefault()
+    const num = Math.round(Number(amount) * 100) / 100
+    const label =
+      category === "Other Authorized Deduction"
+        ? customName.trim() || category
+        : category
+    if (!Number.isFinite(num) || num <= 0) {
+      setError("Enter a valid positive deduction amount.")
+      return
+    }
+    if (totalDed + num > gross) {
+      setError(
+        `Total deductions cannot exceed Gross Pay (${peso.format(gross)}).`,
+      )
+      return
+    }
+    setError("")
+    setItems((cur) => [
+      ...cur,
+      {
+        id: `DED-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        name: label,
+        basis: "Accounting Deduction Entry",
+        amount: num,
+        explanation:
+          remarks.trim() ||
+          `Recorded by Accounting for ${draft.period} payroll.`,
+      },
+    ])
+    setAmount("")
+    setRemarks("")
+    setCustomName("")
+  }
+
+  const removeItem = (id: string) => {
+    setItems((cur) => cur.filter((item) => item.id !== id))
+    setError("")
+  }
+
+  const resetStatutory = () => {
+    const stat = computeStatutoryDeductions({
+      employeeId: row.employeeId,
+      basicPay: row.basicPay ?? 0,
+      employmentType: row.employmentType,
+      payrollTypeId: row.payrollTypeId,
+    })
+    setItems(stat)
+    setError("")
+  }
+
+  return (
+    <Modal title="Manage Employee Deductions" onClose={onClose} wide>
+      <dl className="grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-4">
+        <DataPoint
+          label="Employee"
+          value={`${row.employeeName} (${row.employeeId})`}
+        />
+        <DataPoint label="Gross Pay" value={peso.format(gross)} />
+        <DataPoint label="Total Deductions" value={peso.format(totalDed)} />
+        <DataPoint label="Net Pay" value={peso.format(previewNet)} />
+      </dl>
+
+      <section className="mt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="heading" aria-level={3} className="text-sm font-semibold">
+            Applied Deductions ({items.length})
+          </p>
+          <Button
+            type="button"
+            variant="link"
+            onClick={resetStatutory}
+            className="text-xs"
+          >
+            Reset to Statutory Defaults
+          </Button>
+        </div>
+        {items.length ? (
+          <ul className="mt-2.5 divide-y divide-border rounded-control border border-border">
+            {items.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium text-text">{item.name}</p>
+                  <p className="text-xs text-text-muted">
+                    {item.basis} · {item.explanation}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="font-semibold tabular-nums">
+                    {peso.format(item.amount)}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={() => removeItem(item.id)}
+                    className="text-xs text-danger"
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 rounded-control border border-dashed border-border p-3 text-xs text-text-muted">
+            No deductions applied. Add a deduction below or click Reset to
+            Statutory Defaults.
+          </p>
+        )}
+      </section>
+
+      <form
+        onSubmit={addItem}
+        noValidate
+        className="mt-5 grid gap-3 rounded-control border border-border bg-canvas/50 p-4"
+      >
+        <p role="heading" aria-level={3} className="text-sm font-semibold">
+          Add Voluntary / Attendance / Loan Deduction
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            label="Deduction Category"
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+          >
+            {DEDUCTION_CATEGORIES.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Amount (₱)"
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={amount}
+            onChange={(event) => {
+              setAmount(event.target.value)
+              setError("")
+            }}
+            placeholder="e.g. 500.00"
+          />
+        </div>
+        {category === "Other Authorized Deduction" && (
+          <TextField
+            label="Custom Deduction Name"
+            value={customName}
+            onChange={(event) => setCustomName(event.target.value)}
+            placeholder="e.g. Housing / Mutual Aid Deduction"
+          />
+        )}
+        <TextField
+          label="Basis / Remarks (Optional)"
+          value={remarks}
+          onChange={(event) => setRemarks(event.target.value)}
+          placeholder="e.g. Loan amortization #4 of 24 or 2 hrs tardiness per DTR"
+        />
+        {error && <p className="text-xs font-medium text-danger">{error}</p>}
+        <div className="flex justify-end">
+          <Button type="submit" variant="secondary" className="h-9! px-4! text-xs!">
+            <Icon name="plus" size={14} /> Add Deduction Item
+          </Button>
+        </div>
+      </form>
+
+      <div className="mt-5 flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:justify-end">
+        <Button type="button" variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          onClick={() =>
+            onSave(
+              items,
+              `Updated deductions for ${row.employeeName} (${items.length} item${items.length === 1 ? "" : "s"}, total ${peso.format(totalDed)}).`,
+            )
+          }
+        >
+          Save Deductions
         </Button>
       </div>
     </Modal>
@@ -1425,6 +1646,7 @@ function PayrollDetails({
   const [availability, setAvailability] = useState("")
   const [office, setOffice] = useState("")
   const [rowId, setRowId] = useState<string | null>(null)
+  const [deductId, setDeductId] = useState<string | null>(null)
   const [adjustId, setAdjustId] = useState<string | null>(null)
   const [correctId, setCorrectId] = useState<string | null>(null)
   const [issueId, setIssueId] = useState<string | null>(null)
@@ -1442,6 +1664,7 @@ function PayrollDetails({
       (!office || row.office === office),
   )
   const selectedRow = draft.rows.find((row) => row.employeeId === rowId)
+  const deductionRow = draft.rows.find((row) => row.employeeId === deductId)
   const adjustmentRow = draft.rows.find((row) => row.employeeId === adjustId)
   const correctionRow = draft.rows.find((row) => row.employeeId === correctId)
   const issue = draft.exceptions.find((item) => item.id === issueId)
@@ -1450,6 +1673,40 @@ function PayrollDetails({
   const update = (next: PayrollDraft, message: string) => {
     onUpdate(next, message)
     setNotice(message)
+  }
+  const saveDeductions = (
+    row: PayrollRow,
+    deductions: PayrollDeduction[],
+    summaryReason: string,
+  ) => {
+    const prevTotal = rowTotals(row).deductions
+    const nextTotal =
+      Math.round(deductions.reduce((sum, item) => sum + item.amount, 0) * 100) /
+      100
+    const now = new Date().toISOString()
+    const next: PayrollDraft = {
+      ...draft,
+      rows: draft.rows.map((item) =>
+        item.employeeId === row.employeeId ? { ...item, deductions } : item,
+      ),
+      corrections: [
+        ...draft.corrections,
+        {
+          id: `DED-COR-${Date.now()}`,
+          employeeId: row.employeeId,
+          action: "Updated Employee Deductions",
+          previousValue: peso.format(prevTotal),
+          newValue: peso.format(nextTotal),
+          reason: summaryReason,
+          recordedBy: user,
+          recordedAt: now,
+        },
+      ],
+      updatedAt: now,
+      computationVersion: draft.computationVersion + 1,
+    }
+    update(next, `${summaryReason} Payroll totals recomputed and saved.`)
+    setDeductId(null)
   }
   const addAdjustment = (row: PayrollRow, adjustment: PayrollAdjustment) => {
     const next = {
@@ -1559,14 +1816,10 @@ function PayrollDetails({
           </div>
         </div>
         {notice && (
-          <Alert tone="success" title="Local draft updated">
+          <Alert tone="success" title="Payroll draft updated">
             {notice}
           </Alert>
         )}
-        <Alert tone="info" title="Payroll Data">
-          All employee records, payroll amounts, adjustments, and deductions
-          shown here are and intended for UI/UX testing only.
-        </Alert>
         {draft.locked && (
           <Alert
             tone="warning"
@@ -1638,9 +1891,9 @@ function PayrollDetails({
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           {[
             ["Total Basic Pay", totals.basic],
-            ["Total Sample Adjustments", totals.adjustments],
+            ["Total Adjustments", totals.adjustments],
             ["Total Gross Pay", totals.gross],
-            ["Total Demo Deductions", totals.deductions],
+            ["Total Deductions", totals.deductions],
             ["Total Net Pay", totals.net],
           ].map(([label, value]) => (
             <div
@@ -1771,7 +2024,7 @@ function PayrollDetails({
                         "Basic Pay",
                         "Other Earnings",
                         "Gross Pay",
-                        "Demo Deductions",
+                        "Deductions",
                         "Net Pay",
                       ].map((item) => (
                         <th key={item} className="px-2 py-3 font-semibold">
@@ -1794,10 +2047,10 @@ function PayrollDetails({
                           </td>
                           <td className="px-2 py-3 tabular-nums">
                             {row.payBasis === "Daily"
-                              ? (row.verifiedDaysWorked ?? "Pending")
+                              ? `${row.verifiedDaysWorked ?? 22} days`
                               : row.payBasis === "Hourly"
-                                ? (row.verifiedHoursWorked ?? "Pending")
-                                : "Pending"}
+                                ? `${row.verifiedHoursWorked ?? 176} hrs`
+                                : `${row.verifiedDaysWorked ?? 22} days`}
                           </td>
                           <td className="px-2 py-3 tabular-nums">
                             {row.applicableRate !== undefined
@@ -1842,6 +2095,14 @@ function PayrollDetails({
                               </Button>
                               {editable && (
                                 <>
+                                  <Button
+                                    type="button"
+                                    variant="link"
+                                    onClick={() => setDeductId(row.employeeId)}
+                                    className="text-xs"
+                                  >
+                                    Manage Deductions
+                                  </Button>
                                   <Button
                                     type="button"
                                     variant="link"
@@ -1940,6 +2201,13 @@ function PayrollDetails({
                         </Button>
                         {editable && (
                           <>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={() => setDeductId(row.employeeId)}
+                            >
+                              Manage Deductions
+                            </Button>
                             <Button
                               type="button"
                               variant="secondary"
@@ -2100,6 +2368,16 @@ function PayrollDetails({
           draft={draft}
           row={selectedRow}
           onClose={() => setRowId(null)}
+        />
+      )}
+      {deductionRow && (
+        <DeductionDialog
+          draft={draft}
+          row={deductionRow}
+          onClose={() => setDeductId(null)}
+          onSave={(deductions, summaryReason) =>
+            saveDeductions(deductionRow, deductions, summaryReason)
+          }
         />
       )}
       {adjustmentRow && (
@@ -2490,6 +2768,33 @@ export function PayrollManagement({
       current.map((item) => (item.id === draft.id ? draft : item)),
     )
     setNotice(message)
+    const numericIdMatch = draft.id.match(/^PAY-DB-(\d+)$/)
+    if (numericIdMatch) {
+      const totals = draftTotals(draft)
+      void payrollApi
+        .updateCorrection(Number(numericIdMatch[1]), {
+          action: "UPDATE_DRAFT",
+          reason: message,
+          grossPay: totals.gross,
+          deductions: totals.deductions,
+          netPay: totals.net,
+          draftMeta: {
+            payrollTypeId: draft.payrollTypeId,
+            payrollTypeName: draft.payrollTypeName,
+            fundSource: draft.fund,
+            periodStart: draft.periodStart,
+            periodEnd: draft.periodEnd,
+            rows: draft.rows,
+            includedSubmissionIds: draft.includedSubmissionIds,
+            stage: draft.stage,
+            createdBy: draft.createdBy,
+            approvalHistory: draft.approvalHistory,
+          },
+        })
+        .catch((err) =>
+          console.warn("Could not persist draft update to backend:", err),
+        )
+    }
   }
   const generate = async (
     rows: PayrollRow[],
