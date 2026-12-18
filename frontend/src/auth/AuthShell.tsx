@@ -25,9 +25,9 @@ function Brand({ dark }: { dark?: boolean }) {
 }
 
 const points = [
-  'Submit and verify DTR, FSR, and supporting payroll documents',
-  'Track 12-stage institutional approvals from HR to Cashier release',
-  'Role-based access across offices with official payslip publishing',
+  'Upload DTR, FSR, and required payroll supporting documents',
+  'Monitor payroll progress from submission to Cashier release',
+  'View and print official payslips once payroll is released',
 ]
 
 export function AuthShell({ children }: { children: ReactNode }) {
@@ -56,17 +56,12 @@ export function AuthShell({ children }: { children: ReactNode }) {
         <main className="w-full max-w-6xl mx-auto my-auto py-8 lg:py-4 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
           {/* Left Institutional Column */}
           <div className="hidden lg:flex flex-col items-start max-w-lg">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#e5b74a]/35 bg-[#e5b74a]/10 px-3 py-1 text-[11px] font-bold tracking-[0.1em] uppercase text-[#f3ce74] mb-5">
-              <span className="size-1.5 rounded-full bg-[#e5b74a]" />
-              Official University Payroll Portal
-            </span>
-            <h1 className="text-4xl xl:text-[2.65rem] font-bold leading-[1.15] tracking-tight text-white mb-5">
-              Streamlined, transparent<br />
-              university payroll<br />
-              operations.
+            <h1 className="text-4xl xl:text-[2.65rem] font-bold leading-[1.15] tracking-tight text-white mb-4">
+              Welcome to<br />
+              MSU–Naawan Payroll
             </h1>
             <p className="text-sm leading-relaxed text-slate-300/85 mb-8 max-w-md">
-              Unified electronic workflow connecting Employees, Supervisors, HR, Accounting, Cost Centers, Budget, Chancellor, and Cashier offices.
+              Manage payroll document submissions, office approvals, and employee payslips for Mindanao State University at Naawan.
             </p>
             <div className="w-full max-w-[440px] rounded-2xl bg-white/[0.05] border border-white/12 backdrop-blur-md p-6 shadow-xl">
               <ul className="flex flex-col gap-3.5">
