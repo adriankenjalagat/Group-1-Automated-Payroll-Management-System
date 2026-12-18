@@ -7,7 +7,6 @@ import {
   attendanceApi,
   payrollApi,
   disbursementApi,
-  approvalsApi,
 } from "../api"
 import type { SubmissionAttachmentPayload } from "../api/submissions"
 import {
@@ -16,7 +15,6 @@ import {
 } from "../api/payrollRequirements"
 import { Icon } from "../MsuPayroll"
 import { type MockUser } from "../auth/mockData"
-import { Avatar, SelectField, usePopover } from "../admin/ui"
 import { MyAccount, profileFor } from "../account/MyAccount"
 import { PlannedModule } from "./PlannedModule"
 import {
@@ -46,17 +44,14 @@ import {
   type Submission,
 } from "./MySubmissions"
 import { SubmissionStatus } from "./SubmissionStatus"
-import { MyPayslips, payslipRecords, type PayslipRecord } from "./MyPayslips"
+import { MyPayslips, type PayslipRecord } from "./MyPayslips"
 import {
   EmployeeNotifications,
-  HeaderNotificationBell,
   initialEmployeeNotifications,
 } from "./EmployeeNotifications"
 import {
   SupervisorDashboardComplete,
-  SupervisorHeaderBell,
   SupervisorHistory,
-  SupervisorMyAccount,
   SupervisorNotifications,
   SupervisorPending,
   SupervisorVerification,
@@ -65,15 +60,11 @@ import {
   type SupervisorReviewSection,
 } from "./supervisor/SupervisorPortal"
 import {
-  initialSupervisorDemoSubmissions,
-  initialSupervisorNotifications,
   type SupervisorNotification,
 } from "./supervisor/supervisorData"
 import {
   CostCenterDashboard,
-  CostCenterHeaderBell,
   CostCenterHistory,
-  CostCenterMyAccount,
   CostCenterNotifications,
   CostCenterPending,
   CostCenterReview,
@@ -81,9 +72,6 @@ import {
   type CostCenterPendingTab,
 } from "./costCenter/CostCenterPortal"
 import {
-  initialCostCenterHistory,
-  initialCostCenterNotifications,
-  initialCostCenterRequests,
   type CostCenterApprovalRequest,
   type CostCenterDecision,
   type CostCenterNotification,
@@ -93,7 +81,6 @@ import {
   BudgetApprovalTracking,
   BudgetDashboard,
   BudgetDocumentHistory,
-  BudgetHeaderBell,
   BudgetNotifications,
   BudgetPreparation,
   type BudgetApprovedTab,
@@ -101,9 +88,6 @@ import {
   type BudgetTrackingTab,
 } from "./budget/BudgetOfficePortal"
 import {
-  initialBudgetDocuments,
-  initialBudgetNotifications,
-  initialBudgetPayrolls,
   type BudgetApprovedPayroll,
   type BudgetDocument,
   type BudgetNotification,
@@ -113,27 +97,20 @@ import { PayrollManagement } from "./accounting/PayrollManagement"
 import { PayrollComputation } from "./accounting/PayrollComputation"
 import { ApprovalTracking } from "./accounting/ApprovalTracking"
 import { DisbursementVouchers } from "./accounting/DisbursementVouchers"
-import { initialDvRecords, type DvRecord } from "./accounting/dvData"
+import { type DvRecord } from "./accounting/dvData"
 import {
-  initialChancellorDvRecords,
-  initialChancellorNotifications,
   type ChancellorNotification,
 } from "./chancellor/chancellorData"
 import {
   ChancellorDashboard,
   ChancellorDecisionHistory,
   ChancellorDvReview,
-  ChancellorHeaderBell,
   ChancellorNotifications,
   type ChancellorHistoryTab,
 } from "./chancellor/ChancellorPortal"
-import { CashierHeaderBell, CashierPortal } from "./cashier/CashierPortal"
+import { CashierPortal } from "./cashier/CashierPortal"
 import {
   cashierRecordFromDv,
-  initialCashierAuditEvents,
-  initialCashierNotifications,
-  initialCashierPayslips,
-  initialCashierPayrolls,
   releaseCashierPayroll,
   type CashierAuditEvent,
   type CashierNotification,
@@ -143,8 +120,6 @@ import { Reports } from "./accounting/Reports"
 import { AccountingDashboard } from "./accounting/AccountingDashboard"
 import { HistoricalImport } from "./accounting/HistoricalImport"
 import {
-  initialHistoricalBatches,
-  initialHistoricalRecords,
   type HistoricalImportBatch,
   type HistoricalPayrollRecord,
 } from "./accounting/historicalData"
@@ -152,23 +127,17 @@ import {
   AccountantDashboard,
   AccountantDecisionHistory,
   AccountantDvReview,
-  AccountantHeaderBell,
-  AccountantMyAccount,
   AccountantNotifications,
   type AccountantHistoryTab,
   type AccountantReviewTab,
 } from "./accountant/AccountantPortal"
 import {
-  initialAccountantNotifications,
   type AccountantNotification,
 } from "./accountant/accountantData"
 import {
-  initialPayrollDrafts,
   type PayrollDraft,
-  type PayrollRow,
 } from "./accounting/payrollData"
 import { HrDashboard } from "./hr/HrDashboard"
-import { HrMyAccount } from "./hr/HrMyAccount"
 import {
   employeeForUsername,
   initialHrEmployees,
@@ -1849,10 +1818,10 @@ export function RolePortal({
     if (window.innerWidth < 1024) setMenu(false)
   }
 
-  const openPayrollManagement = (
+  function openPayrollManagement(
     draftId?: string,
     screen?: "create" | "detail" | "review",
-  ) => {
+  ) {
     setAccountingDraftId(draftId ?? null)
     setAccountingManagementScreen(screen)
     setPageId("management")

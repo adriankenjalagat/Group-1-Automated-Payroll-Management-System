@@ -3,7 +3,6 @@ import { useMemo, useState, type Dispatch, type FormEvent, type SetStateAction }
 import { employeesApi } from '../../api'
 import { Alert, Button, Icon, TextField } from '../../MsuPayroll'
 import { Modal, SelectField, Tag } from '../../admin/ui'
-import { demoFlag } from '../demoFlags'
 import { Pagination, usePaged } from './ui'
 import {
   currentAssignment,

@@ -1,11 +1,10 @@
 import clsx from "clsx"
 import { useMemo, useState } from "react"
 import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
-import { Modal, SelectField, Tag } from "../../admin/ui"
+import { Modal, SelectField } from "../../admin/ui"
 import {
   draftTotals,
   type PayrollDraft,
-  type PayrollStage,
 } from "./payrollData"
 import {
   initialBudgetPayrolls,
@@ -289,10 +288,6 @@ function StatusBadge({ state }: { state: TimelineState }) {
   )
 }
 
-function compactPayrollType(name: string) {
-  return name.replace("Payroll for ", "").replace(" Employees", "")
-}
-
 function actualEvents(draft: PayrollDraft): TrackingEvent[] {
   return draft.approvalHistory.map((event) => {
     const returned = /return/i.test(event.stage)
@@ -405,7 +400,7 @@ function recordFromDraft(draft: PayrollDraft): TrackingRecord | null {
   }
 }
 
-const fixture: TrackingRecord = {
+const _fixture: TrackingRecord = {
   id: "DEMO-APPROVAL-001",
   approvalRecordId: "DEMO-APPROVAL-001",
   payrollTypeId: "isolated-approval-example",

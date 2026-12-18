@@ -6,7 +6,7 @@ import { activeRequirements, payrollTypeConfigs, type DocumentRequirement } from
 import { Pagination, usePaged } from './ui'
 import { UploadedFilePreview } from '../shared/UploadedFilePreview'
 import { PayrollTimeline, buildSubmissionTimeline } from '../shared/PayrollTimeline'
-import { currentAssignment, payrollConfig, type HrEmployee } from './hrData'
+import { payrollConfig, type HrEmployee } from './hrData'
 import type { VerificationSubmission } from './DocumentVerification'
 
 type Tab = 'ready' | 'history'
@@ -117,10 +117,6 @@ type EligibleRecord = {
   payrollTypeName: string
   fund: HrEmployee['fundSource']
   issue: string
-}
-
-function groupKey(record: EligibleRecord) {
-  return `${record.submission.payrollTypeId}|${record.submission.period}|${record.fund}`
 }
 
 function validationFor(records: EligibleRecord[], selectedIds: string[], transmittedIds: Set<string>) {
@@ -349,7 +345,7 @@ export function Transmittals({ employees, submissions, setSubmissions, transmitt
   const [detailId, setDetailId] = useState<string | null>(null)
   const [viewSubmissionId, setViewSubmissionId] = useState<string | null>(null)
   const [successId, setSuccessId] = useState<string | null>(null)
-  const [dataState, setDataState] = useState<DataState>('loaded')
+  const [dataState] = useState<DataState>('loaded')
 
   const transmittedIds = useMemo(() => new Set(transmittals.flatMap((record) => record.included.map((item) => item.submissionId))), [transmittals])
   const verifiedRecords = useMemo<EligibleRecord[]>(() => submissions.filter((submission) => submission.status === 'Verified' && !transmittedIds.has(submission.id)).map((submission) => {

@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { Alert, Button, Icon, TextField } from '../../MsuPayroll'
-import { Modal, SelectField, Tag } from '../../admin/ui'
+import { Modal, SelectField } from '../../admin/ui'
 import { demoFlag } from '../demoFlags'
 import { Pagination, usePaged } from './ui'
 import type { HrEmployee } from './hrData'
@@ -11,7 +11,6 @@ import {
   type AttendanceConcern,
   type AttendanceModuleState,
   type AttendanceRecord,
-  type AttendanceSource,
 } from './attendanceData'
 
 type Tab = 'attendance' | 'concerns' | 'approved'
@@ -166,7 +165,7 @@ const invalidImportRows: ImportRow[] = [
 ]
 
 function ImportWorkflow({
-  state,
+  state: _state,
   setState,
   employees,
   onClose,

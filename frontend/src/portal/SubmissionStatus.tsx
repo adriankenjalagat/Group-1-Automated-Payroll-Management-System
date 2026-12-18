@@ -1,7 +1,6 @@
-import clsx from 'clsx'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Alert, Button, Icon } from '../MsuPayroll'
-import { SelectField, Tag } from '../admin/ui'
+import { SelectField } from '../admin/ui'
 import { StatusBadge, type Submission } from './MySubmissions'
 import type { PayslipRecord } from './MyPayslips'
 import { demoFlag } from './demoFlags'
@@ -10,13 +9,6 @@ import { PayrollTimeline, buildSubmissionTimeline } from './shared/PayrollTimeli
 type SubmissionStatusName = Submission['status']
 export const STAGES = ['Submitted', 'Validated', 'Verified', 'Transmitted'] as const
 type Stage = (typeof STAGES)[number]
-
-const stageDescriptions: Record<Stage, string> = {
-  Submitted: 'Your payroll documents have been submitted.',
-  Validated: 'Your Immediate Supervisor has validated your submission.',
-  Verified: 'The HR Office has verified your submission.',
-  Transmitted: 'Your verified submission has been forwarded to Accounting.',
-}
 
 type UpdateEvent = {
   id: string
@@ -129,17 +121,6 @@ function detailFor(submission: Submission, previewStatus: string): SubmissionDet
   return { ...base, events: [...base.events, ...resubmitted] }
 }
 
-type StageState = 'completed' | 'current' | 'upcoming'
-function stageStates(status: SubmissionStatusName, events: UpdateEvent[]): StageState[] {
-  const normal = STAGES.indexOf(status as Stage)
-  if (normal >= 0) {
-    return STAGES.map((_, index) => index < normal ? 'completed' : index === normal ? (status === 'Transmitted' ? 'completed' : 'current') : 'upcoming')
-  }
-  // Incomplete, Late, and Returned are not sequential stages: show only stages with recorded events.
-  const reached = Math.max(0, ...STAGES.map((stage, index) => events.some((event) => event.status === stage) ? index : 0))
-  return STAGES.map((_, index) => index <= reached ? 'completed' : 'upcoming')
-}
-
 function StateMessage({ icon, title, detail, children }: { icon: 'clipboard' | 'search' | 'alert'; title: string; detail?: string; children?: React.ReactNode }) {
   return (
     <section className="rounded-card bg-surface px-5 py-14 text-center elevate sm:py-16">
@@ -157,55 +138,6 @@ function Overview({ label, value }: { label: string; value: React.ReactNode }) {
       <dt className="text-xs font-medium text-text-muted">{label}</dt>
       <dd className="mt-1 text-sm font-semibold leading-snug">{value}</dd>
     </div>
-  )
-}
-
-function ProgressTracker({ status, events }: { status: SubmissionStatusName; events: UpdateEvent[] }) {
-  const states = stageStates(status, events)
-  return (
-    <ol aria-label="Verification progress" className="grid md:grid-cols-4 md:gap-4">
-      {STAGES.map((stage, index) => {
-        const state = states[index]
-        const event = events.find((item) => item.status === stage)
-        return (
-          <li key={stage} aria-current={state === 'current' ? 'step' : undefined} className="flex gap-4 md:block">
-            <span className={clsx('mb-3 hidden h-1.5 rounded-full md:block', state === 'upcoming' ? 'bg-border' : 'bg-primary')} aria-hidden="true" />
-            <div className="flex flex-col items-center md:hidden" aria-hidden="true">
-              <span className={clsx(
-                'grid size-8 shrink-0 place-items-center rounded-full border text-xs font-semibold',
-                state === 'completed' && 'border-success bg-success text-surface',
-                state === 'current' && 'border-primary bg-primary text-on-primary',
-                state === 'upcoming' && 'border-border-strong bg-surface text-text-muted',
-              )}>{state === 'completed' ? <Icon name="check" size={15} strokeWidth={2.5} /> : index + 1}</span>
-              {index < STAGES.length - 1 && <span className={clsx('my-1 w-0.5 flex-1', state === 'completed' ? 'bg-success' : 'bg-border')} />}
-            </div>
-            <div className="min-w-0 flex-1 pb-6 md:pb-0">
-              <div className="flex items-center gap-3">
-                <span className={clsx(
-                  'hidden size-8 shrink-0 place-items-center rounded-full border text-xs font-semibold md:grid',
-                  state === 'completed' && 'border-success bg-success text-surface',
-                  state === 'current' && 'border-primary bg-primary text-on-primary',
-                  state === 'upcoming' && 'border-border-strong bg-surface text-text-muted',
-                )} aria-hidden="true">{state === 'completed' ? <Icon name="check" size={15} strokeWidth={2.5} /> : index + 1}</span>
-                <p className={clsx('text-sm font-semibold', state === 'upcoming' && 'text-text-muted')}>
-                  {stage}
-                  <span className="sr-only">{state === 'completed' ? ' (reached)' : state === 'current' ? ' (current status)' : ' (upcoming)'}</span>
-                </p>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-text-muted">{stageDescriptions[stage]}</p>
-              {state !== 'upcoming' && event && (
-                <p className="mt-2 text-xs font-medium text-text-muted">
-                  {event.actor}{event.at ? ` · ${formatWhen(event.at)}` : ''}
-                </p>
-              )}
-              <p className={clsx('mt-2 text-xs font-semibold', state === 'current' ? 'text-primary' : state === 'completed' ? 'text-success' : 'text-text-muted')}>
-                {state === 'completed' ? 'Reached' : state === 'current' ? 'Current status' : 'Upcoming'}
-              </p>
-            </div>
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 
@@ -227,7 +159,7 @@ export function SubmissionStatus({
   const [previewStatus, setPreviewStatus] = useState('')
   const submission = submissions.find((item) => item.id === selectedId)
   const base = submission ? detailFor(submission, previewStatus) : undefined
-  const detail = useMemo(() => base && mode === 'no-updates' ? { ...base, events: [] } : base, [base, mode])
+  const detail = base && mode === 'no-updates' ? { ...base, events: [] } : base
   const status = (previewStatus || submission?.status) as SubmissionStatusName | undefined
 
   const header = (
@@ -269,8 +201,6 @@ export function SubmissionStatus({
   // Show the filenames of the latest document version when the record has versions; otherwise the recorded requirement names.
   const latestVersion = submission.versions?.length ? submission.versions.reduce((a, b) => (b.version > a.version ? b : a)) : undefined
   const documents = latestVersion?.files.length ? latestVersion.files : detail.documents
-
-  const exception = status === 'Incomplete' || status === 'Late' || status === 'Returned'
 
   return (
     <div className="grid gap-7 font-sans">

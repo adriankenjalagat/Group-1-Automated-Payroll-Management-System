@@ -3,6 +3,7 @@ import { Button, Icon } from "../../MsuPayroll"
 import { Modal } from "../../admin/ui"
 import logo from "../../assets/logo.png"
 import { MSU_OFFICIAL_SIGNATORIES } from "./msuTemplates"
+import { printActiveDocument } from "./printDocument"
 
 const paper =
   "print-area rounded-sm border-2 border-slate-900 bg-white text-slate-900 text-[11px] leading-snug shadow-sm overflow-hidden"
@@ -780,7 +781,11 @@ export function OfficialFormsLibraryModal({
           <Button
             type="button"
             variant="secondary"
-            onClick={() => window.print()}
+            onClick={() =>
+              printActiveDocument({
+                title: `MSU–Naawan · ${forms.find((f) => f.id === selected)?.label ?? "Official Form"}`,
+              })
+            }
             className="h-9! px-3.5! text-xs!"
           >
             <Icon name="clipboard" size={15} /> Print Form

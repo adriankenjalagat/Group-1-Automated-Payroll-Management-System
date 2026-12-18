@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
+import { useState, type Dispatch, type SetStateAction } from "react"
 import { Alert, Button, Icon, TextField } from "../../MsuPayroll"
 import { Modal, SelectField, Tag, usePopover } from "../../admin/ui"
 import type { MockUser } from "../../auth/mockData"
@@ -10,9 +10,9 @@ import {
   type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
 import { OfficialAdaForm, OfficialPayrollForm } from "../shared/msuTemplates"
+import { printActiveDocument } from "../shared/printDocument"
 import {
   cashierReadiness,
-  excludedAmount,
   excludedEmployees,
   type CashierAuditEvent,
   type CashierDocument,
@@ -364,7 +364,7 @@ function downloadLandBankFile(
   const eligible = record.employees.filter((e) => e.bankAccountAvailable)
   const totalNet = eligible.reduce((sum, e) => sum + e.netPay, 0)
   const today = new Date().toISOString().slice(0, 10)
-  let content = ""
+  let content: string
   if (format === "csv") {
     const header =
       "EmployeeID,EmployeeName,LandBankAccount,NetAmount,PayrollReference,DVReference,ADAReference,Period,Fund"
@@ -1114,7 +1114,10 @@ function GeneratedDocuments({
       "Print Initiated",
       "Browser print dialog requested; physical printing was not confirmed.",
     )
-    window.print()
+    printActiveDocument({
+      title: `MSU–Naawan · ${selected.document.type} (${selected.document.reference})`,
+      landscape: selected.document.type === "Payroll Register",
+    })
   }
   const download = () => {
     if (!selected?.document.downloadable) return

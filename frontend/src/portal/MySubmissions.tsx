@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Button, Icon, TextField, type IconName } from "../MsuPayroll"
-import { Modal, SelectField, Tag } from "../admin/ui"
+import { Modal, SelectField } from "../admin/ui"
 import { submissionsApi, type SubmissionAttachmentPayload } from "../api/submissions"
 import type { DocumentRequirementItem } from "../api/payrollRequirements"
 import { NewSubmissionForm, type UploadedRequirementFile } from "./newSubmission/NewSubmissionForm"

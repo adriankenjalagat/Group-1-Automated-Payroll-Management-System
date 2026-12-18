@@ -108,7 +108,9 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   const ref = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  useEffect(() => {
+    closeRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null
@@ -116,7 +118,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     dlg?.showModal()
     return () => {
       dlg?.close()
-      trigger?.isConnected && trigger.focus()
+      if (trigger?.isConnected) trigger.focus()
     }
   }, [])
 

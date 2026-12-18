@@ -1,5 +1,6 @@
 import { Button, Icon } from "../../MsuPayroll"
 import logo from "../../assets/logo.png"
+import { printActiveDocument } from "./printDocument"
 
 export const MSU_OFFICIAL_SIGNATORIES = {
   chancellor: {
@@ -183,7 +184,11 @@ export function OfficialOrasBurasForm({
           <Button
             type="button"
             variant="secondary"
-            onClick={() => window.print()}
+            onClick={() =>
+              printActiveDocument({
+                title: `MSU–Naawan · ${type} (${reference})`,
+              })
+            }
             className="h-9! px-3.5! text-xs!"
           >
             <Icon name="clipboard" size={15} /> Print {type} Form
@@ -438,7 +443,11 @@ export function OfficialDisbursementVoucherForm({
         <Button
           type="button"
           variant="secondary"
-          onClick={() => window.print()}
+          onClick={() =>
+            printActiveDocument({
+              title: `MSU–Naawan · Disbursement Voucher (${dvNo})`,
+            })
+          }
           className="h-9! px-3.5! text-xs!"
         >
           <Icon name="clipboard" size={15} /> Print Official DV (Appendix 32)
@@ -701,7 +710,12 @@ export function OfficialPayrollForm({
         <Button
           type="button"
           variant="secondary"
-          onClick={() => window.print()}
+          onClick={() =>
+            printActiveDocument({
+              title: `MSU–Naawan · Official Payroll Form (${period})`,
+              landscape: true,
+            })
+          }
           className="h-9! px-3.5! text-xs!"
         >
           <Icon name="clipboard" size={15} /> Print Official Payroll Form
@@ -924,7 +938,11 @@ export function OfficialAdaForm({
         <Button
           type="button"
           variant="secondary"
-          onClick={() => window.print()}
+          onClick={() =>
+            printActiveDocument({
+              title: `MSU–Naawan · Official ADA / ADCA (${adaNo})`,
+            })
+          }
           className="h-9! px-3.5! text-xs!"
         >
           <Icon name="clipboard" size={15} /> Print Official ADA / ADCA

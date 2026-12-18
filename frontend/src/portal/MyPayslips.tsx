@@ -1,13 +1,12 @@
-import clsx from "clsx"
 import { useEffect, useMemo, useState } from "react"
 import { Alert, Button, Icon, TextField } from "../MsuPayroll"
-import { SelectField, Tag } from "../admin/ui"
+import { SelectField } from "../admin/ui"
 import type { EmployeeRecord } from "./newSubmission/config"
-import { demoFlag } from "./demoFlags"
 import {
   PayrollTimeline,
   buildPayslipTimeline,
 } from "./shared/PayrollTimeline"
+import { printActiveDocument } from "./shared/printDocument"
 
 // ---------------------------------------------------------------------------------------------
 // Reusable payslip record model. In production these records are generated from approved and
@@ -34,8 +33,6 @@ export type PayslipRecord = {
   deductions?: LineItem[]
   netPay?: number
 }
-
-const TYPE = "Payroll for Permanent Staff Employees"
 
 export const payslipRecords: PayslipRecord[] = []
 
@@ -346,7 +343,7 @@ export function MyPayslips({
     const timer = setTimeout(() => {
       setPrintRequested(false)
       try {
-        window.print()
+        printActiveDocument({ title: "MSU–Naawan · Official Employee Payslip" })
         setNotice(
           "Print dialog requested for this payslip. If no dialog appeared, printing may be blocked in this preview environment.",
         )

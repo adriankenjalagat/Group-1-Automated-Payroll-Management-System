@@ -6,8 +6,6 @@ import type { MockUser } from './mockData'
 
 const REMEMBER_KEY = 'msu-remembered-id'
 
-const wait = (ms = 400) => new Promise((resolve) => setTimeout(resolve, ms))
-
 export function SignIn({
   onForgot,
   onSuccess,

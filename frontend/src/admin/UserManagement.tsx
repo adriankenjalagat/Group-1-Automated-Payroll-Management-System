@@ -4,7 +4,7 @@ import { apiClient } from '../api/client'
 import { Alert, Button, Icon, TextField } from '../MsuPayroll'
 import type { Role } from '../auth/mockData'
 import type { AccountStatus } from './data'
-import { Avatar, Modal, SelectField, Tag, usePopover } from './ui'
+import { Avatar, Modal, SelectField, usePopover } from './ui'
 import { payrollConfigurationRefs } from '../portal/hr/hrData'
 
 export type UserPreset = { status?: AccountStatus | 'attention'; role?: Role }
@@ -260,8 +260,8 @@ type Draft = {
 type EditorMode = { kind: 'add' } | { kind: 'edit'; userId: string }
 
 function isValidLandBankInput(raw: string): boolean {
-  const clean = raw.replace(/[\s-]/g, '').trim()
-  if (!/^\d{10,16}$/.test(clean)) return false
+  const clean = raw.replace(/\D/g, '').trim()
+  if (!/^\d{10}$/.test(clean)) return false
   if (/^(\d)\1+$/.test(clean)) return false
   if (clean === '1234567890' || clean === '0123456789' || clean === '9876543210') return false
   return true
@@ -298,7 +298,11 @@ function UserEditor({
   const [submitError, setSubmitError] = useState('')
   const [saving, setSaving] = useState(false)
   const [confirmRole, setConfirmRole] = useState(false)
-  const payrollDropdown = usePopover()
+  const {
+    open: payrollOpen,
+    setOpen: setPayrollOpen,
+    ref: payrollRef,
+  } = usePopover()
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const togglePayrollType = (id: string) => {
     setDraft((cur) => {
@@ -362,10 +366,10 @@ function UserEditor({
       if (!cleanBank) {
         next.bankAccountNumber = 'Bank account number is required when adding a user.'
       } else if (!isValidLandBankInput(cleanBank)) {
-        next.bankAccountNumber = 'Enter a valid 10 to 16-digit LandBank account number.'
+        next.bankAccountNumber = 'Enter a valid 10-digit LandBank account number.'
       }
     } else if (cleanBank && !draft.bankAccountNumber.includes('*') && !isValidLandBankInput(cleanBank)) {
-      next.bankAccountNumber = 'Enter a valid 10 to 16-digit LandBank account number.'
+      next.bankAccountNumber = 'Enter a valid 10-digit LandBank account number.'
     }
     setErrors(next)
     return Object.keys(next).length === 0
@@ -472,13 +476,13 @@ function UserEditor({
               <span className="font-semibold">Access context:</span> {roleDescriptions[draft.role]}
             </p>
           )}
-          <div ref={payrollDropdown.ref} className="relative">
+          <div ref={payrollRef} className="relative">
             <label className="block text-sm font-medium mb-1.5">Assigned Payroll Types</label>
             <button
               type="button"
               data-trigger
-              onClick={() => payrollDropdown.setOpen(!payrollDropdown.open)}
-              aria-expanded={payrollDropdown.open}
+              onClick={() => setPayrollOpen(!payrollOpen)}
+              aria-expanded={payrollOpen}
               aria-haspopup="listbox"
               className={clsx(
                 'w-full min-h-10 rounded-control bg-surface border text-sm text-left pl-3 pr-9 py-2 relative flex items-center cursor-pointer transition-colors',
@@ -497,12 +501,12 @@ function UserEditor({
                 size={16}
                 className={clsx(
                   'absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none transition-transform',
-                  payrollDropdown.open && 'rotate-180',
+                  payrollOpen && 'rotate-180',
                 )}
               />
             </button>
 
-            {payrollDropdown.open && (
+            {payrollOpen && (
               <div className="mt-1.5 rounded-control border border-border-strong bg-surface p-2 elevate">
                 <div className="flex items-center justify-between gap-2 px-1 pb-2 mb-1.5 border-b border-border text-xs">
                   <span className="font-medium text-text-muted">
@@ -525,7 +529,7 @@ function UserEditor({
                     </button>
                     <button
                       type="button"
-                      onClick={() => payrollDropdown.setOpen(false)}
+                      onClick={() => setPayrollOpen(false)}
                       className="font-semibold text-primary hover:underline cursor-pointer"
                     >
                       Done
@@ -577,14 +581,14 @@ function UserEditor({
           <TextField
             label={mode.kind === 'add' ? 'LandBank Account Number (Required)' : 'LandBank Account Number'}
             value={draft.bankAccountNumber}
-            onChange={(event) => set('bankAccountNumber', event.target.value.replace(/[^\d\s-]/g, ''))}
+            onChange={(event) => set('bankAccountNumber', event.target.value.replace(/\D/g, '').slice(0, 10))}
             error={errors.bankAccountNumber}
             required={mode.kind === 'add'}
             inputMode="numeric"
-            maxLength={19}
+            maxLength={10}
             autoComplete="off"
-            placeholder="e.g. 042110456789"
-            hint="Required for payroll disbursement. Enter a valid 10 to 16-digit LandBank account number."
+            placeholder="e.g. 0421104567"
+            hint="Required for payroll disbursement. Enter a valid 10-digit LandBank account number."
           />
           <SelectField
             label="Linked Employee Record (optional)"

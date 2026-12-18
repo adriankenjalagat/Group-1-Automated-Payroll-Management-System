@@ -15,7 +15,6 @@ import type { DvRecord } from "../accounting/dvData"
 import { OfficialOrasBurasForm } from "../shared/msuTemplates"
 import {
   COST_CENTER_SIGNATORY_ACCOUNT_ID,
-  demoCostCenterAlpha,
   type CostCenterApprovalRequest,
   type CostCenterDecision,
   type CostCenterNotification,
@@ -142,33 +141,26 @@ function MultilineField({
 }) {
   return (
     <div>
-      <p className="mb-1.5 text-sm font-medium">
+      <label className="mb-1.5 block text-sm font-medium">
         {label}
         {required ? " *" : ""}
-      </p>
-      <div
-        role="textbox"
+      </label>
+      <textarea
         aria-label={label}
-        aria-multiline="true"
         aria-required={required || undefined}
         aria-invalid={Boolean(error) || undefined}
-        aria-disabled={disabled || undefined}
-        contentEditable={!disabled}
-        suppressContentEditableWarning
-        data-placeholder={placeholder}
-        onInput={(event) =>
-          onChange(
-            event.currentTarget.textContent?.replace(/\u00a0/g, " ") ?? "",
-          )
-        }
+        required={required}
+        disabled={disabled}
+        rows={4}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
         className={clsx(
-          "min-h-28 rounded-control border bg-surface p-3.5 text-sm outline-none empty:before:pointer-events-none empty:before:text-text-muted empty:before:content-[attr(data-placeholder)] focus:border-primary",
+          "block w-full min-h-28 resize-y rounded-control border bg-surface p-3.5 text-sm text-text placeholder:text-text-muted outline-none focus:border-primary",
           disabled && "cursor-not-allowed bg-canvas text-text-muted",
           error ? "border-danger" : "border-border-strong",
         )}
-      >
-        {value}
-      </div>
+      />
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
     </div>
   )
@@ -639,17 +631,17 @@ export function BudgetPreparation({
   payrolls,
   documents,
   setDocuments,
-  costCenterRequests,
+  costCenterRequests: _costCenterRequests,
   setCostCenterRequests,
   setCostCenterNotifications,
-  notifications,
+  notifications: _notifications,
   setNotifications,
   user,
   selectedPayrollId,
   selectedDocumentId,
   onBrowse,
-  onTrack,
-  onHistory,
+  onTrack: _onTrack,
+  onHistory: _onHistory,
 }: BudgetSharedProps & {
   selectedPayrollId: string | null
   selectedDocumentId: string | null
@@ -2389,14 +2381,14 @@ function SummaryCard({
 export function BudgetDashboard({
   payrolls,
   documents,
-  costCenterRequests,
+  costCenterRequests: _costCenterRequests,
   dvRecords = [],
   user,
   onApproved,
   onPrepare,
   onReview,
-  onTrack,
-  onHistory,
+  onTrack: _onTrack,
+  onHistory: _onHistory,
 }: {
   payrolls: BudgetApprovedPayroll[]
   documents: BudgetDocument[]

@@ -158,23 +158,61 @@
 
 /* Official Forms & Payslips: print only the document sheet in crisp light ink */
 @media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   body * { visibility: hidden; }
+  dialog[open] {
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  dialog::backdrop {
+    display: none !important;
+  }
   .print-area, .print-area * { visibility: visible; }
   .print-area {
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
-    box-shadow: none;
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
     --color-surface: #ffffff;
     --color-canvas: #f8fafc;
     --color-text: #0f172a;
     --color-text-muted: #475569;
     --color-border: #cbd5e1;
+    --color-border-strong: #94a3b8;
     --color-accent: #17325c;
     --color-on-accent: #ffffff;
     --color-success: #15803d;
     --color-success-soft: #f0fdf4;
-    background: #ffffff;
-    color: #0f172a;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .print-area .overflow-x-auto,
+  .print-area .overflow-hidden,
+  .print-area .overflow-y-auto {
+    overflow: visible !important;
   }
 }
