@@ -282,9 +282,9 @@ export const attachmentsController = {
         return
       }
 
-      // Look up the document and file path in the unified `documents` table
+      // Look up the document and file path in the unified `documents` table (strip fileBlobs for metadata lookup)
       const attRes = await pool.query(
-        `SELECT d.id, d.file_path, d.history
+        `SELECT d.id, d.file_path, (d.history - 'fileBlobs') AS history
          FROM documents d
          WHERE d.id = $1 AND d.record_kind = 'SUBMISSION'
          LIMIT 1`,
@@ -348,11 +348,6 @@ export const attachmentsController = {
         return
       }
 
-      if (!fs.existsSync(filePath)) {
-        res.status(404).json({ message: 'Physical file not found on server.' })
-        return
-      }
-
       const ext = path.extname(storedFilename).toLowerCase()
       const contentType =
         ext === '.pdf'
@@ -364,11 +359,44 @@ export const attachmentsController = {
               : 'application/octet-stream'
 
       const disposition = req.query.download === '1' ? 'attachment' : 'inline'
-      res.setHeader('Content-Type', contentType)
-      res.setHeader('Content-Disposition', `${disposition}; filename="${displayFilename}"`)
 
-      const fileStream = fs.createReadStream(filePath)
-      fileStream.pipe(res)
+      if (fs.existsSync(filePath)) {
+        res.setHeader('Content-Type', contentType)
+        res.setHeader('Content-Disposition', `${disposition}; filename="${displayFilename}"`)
+        const fileStream = fs.createReadStream(filePath)
+        fileStream.pipe(res)
+        return
+      }
+
+      // Ephemeral container disk fallback (e.g., Railway redeploys): serve persisted blob from PostgreSQL documents.history.fileBlobs
+      const blobRes = await pool.query(
+        `SELECT d.history->'fileBlobs'->$2 AS blob
+         FROM documents d
+         WHERE d.id = $1 AND d.record_kind = 'SUBMISSION'
+         LIMIT 1`,
+        [numericId, storedFilename],
+      )
+      const storedBlob = blobRes.rows[0]?.blob
+      if (storedBlob && typeof storedBlob.base64 === 'string' && storedBlob.base64.length > 0) {
+        const buffer = Buffer.from(storedBlob.base64, 'base64')
+        // Best-effort local disk cache warm-up for subsequent reads
+        try {
+          fs.mkdirSync(path.dirname(filePath), { recursive: true })
+          fs.writeFileSync(filePath, buffer)
+        } catch {
+          // ignore if container disk is read-only
+        }
+        res.setHeader('Content-Type', storedBlob.mimeType || contentType)
+        res.setHeader('Content-Disposition', `${disposition}; filename="${displayFilename}"`)
+        res.setHeader('Content-Length', String(buffer.length))
+        res.status(200).send(buffer)
+        return
+      }
+
+      res.status(404).json({
+        message:
+          'Uploaded file is no longer on the server (it was uploaded before persistent storage was enabled). Please ask the employee to re-upload or resubmit the file.',
+      })
     } catch (err) {
       console.error('[attachmentsController] downloadFile error:', err)
       res.status(500).json({ message: 'Failed to download file.' })
