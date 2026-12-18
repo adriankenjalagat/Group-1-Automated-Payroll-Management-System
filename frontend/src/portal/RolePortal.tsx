@@ -14,7 +14,6 @@ import {
   payrollRequirementsApi,
   type DocumentRequirementItem,
 } from "../api/payrollRequirements"
-import logo from "../assets/logo.png"
 import { Icon } from "../MsuPayroll"
 import { type MockUser } from "../auth/mockData"
 import { Avatar, SelectField, usePopover } from "../admin/ui"
@@ -29,6 +28,10 @@ import {
   useTheme,
   type PortalNoticeItem,
 } from "./shared/PortalUi"
+import {
+  PortalSidebar,
+  useSidebarState,
+} from "./shared/PortalSidebar"
 import {
   budgetDocToDvRecord,
   costCenterPayrollToBudgetPayroll,
@@ -238,7 +241,14 @@ export function RolePortal({
     setRole(initialRole)
     setPageId("dashboard")
   }, [initialRole, user.username])
-  const [menu, setMenu] = useState(() => window.innerWidth >= 1024)
+  const {
+    collapsed,
+    setCollapsed,
+    mobileOpen,
+    setMobileOpen: setMenu,
+    toggleSidebar,
+    closeMobile,
+  } = useSidebarState()
   const [employeeNotifications, setEmployeeNotifications] = useState(
     initialEmployeeNotifications,
   )
@@ -1176,14 +1186,6 @@ export function RolePortal({
     }
     document.getElementById("page-title")?.focus()
   }, [role, pageId])
-
-  useEffect(() => {
-    if (!menu) return
-    const key = (e: KeyboardEvent) =>
-      e.key === "Escape" && window.innerWidth < 1024 && setMenu(false)
-    document.addEventListener("keydown", key)
-    return () => document.removeEventListener("keydown", key)
-  }, [menu])
 
   useEffect(() => {
     const forwarded = dvRecords.filter(
@@ -2291,108 +2293,33 @@ export function RolePortal({
           Skip to main content
         </a>
 
-        {menu && (
-          <div className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-auto lg:shrink-0">
-            <div
-              className="absolute inset-0 bg-deep/30 lg:hidden"
-              onClick={() => setMenu(false)}
-              aria-hidden="true"
-            />
-            <aside
-              aria-label="Menu"
-              className="on-dark absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-[#0f2342] text-white flex flex-col pt-[env(safe-area-inset-top)] border-r border-white/10 shadow-xl overflow-x-hidden lg:sticky lg:top-0 lg:h-dvh lg:w-[17rem] lg:max-w-none print:hidden"
-            >
-              <div className="h-[3px] w-full msu-gold-stripe shrink-0" aria-hidden="true" />
-              <div className="flex items-center gap-3 px-4 py-4 shrink-0 border-b border-white/10">
-                <span className="rounded-full bg-white/10 p-1 ring-2 ring-[#e5b74a]/45 shrink-0 shadow-sm">
-                  <img
-                    src={logo}
-                    alt="Mindanao State University at Naawan seal"
-                    className="size-9 shrink-0"
-                  />
-                </span>
-                <div className="min-w-0 leading-tight">
-                  <p className="font-bold text-[15px] tracking-tight text-white">
-                    MSU–Naawan
-                  </p>
-                  <p className="text-[11px] font-medium text-[#e5b74a] truncate mt-0.5">
-                    {portalName[role]} Portal
-                  </p>
-                </div>
-              </div>
-              <div className="px-3 py-4 overflow-y-auto flex-1">
-                <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                  Navigation
-                </p>
-                <nav
-                  aria-label={`${portalName[role]} portal`}
-                  className="grid gap-1"
-                >
-                  {items
-                    .filter((n) => !n.hiddenInNav && n.id !== "notifications")
-                    .map((n) => {
-                    const active = n.id === current.id
-                    return (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => go(n.id)}
-                        aria-current={active ? "page" : undefined}
-                        className={clsx(
-                          "flex items-center gap-3 min-h-10.5 py-2 px-3 rounded-control text-[13.5px] cursor-pointer transition-all border-l-[3px]",
-                          active
-                            ? "bg-white/12 text-white font-semibold border-[#e5b74a] shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]"
-                            : "border-transparent text-slate-300 hover:bg-white/[0.07] hover:text-white font-medium",
-                        )}
-                      >
-                        <Icon
-                          name={n.icon}
-                          size={18}
-                          className={clsx(
-                            "shrink-0",
-                            active ? "text-[#e5b74a]" : "text-slate-400",
-                          )}
-                        />
-                        <span className="flex-1 text-left truncate">{n.label}</span>
-                      </button>
-                    )
-                  })}
-                </nav>
-              </div>
-              <div className="mt-auto p-3 border-t border-white/10 grid gap-2.5 bg-[#0b1b34]/70">
-                <div className="rounded-control bg-white/[0.06] border border-white/10 px-3.5 py-3">
-                  <p className="text-[10px] uppercase tracking-[0.11em] font-bold text-[#e5b74a]">
-                    Authorized Office
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-white truncate">
-                    {portalName[role]}
-                  </p>
-                  <p className="text-[11px] text-slate-300/80 truncate mt-0.5">
-                    {user.office}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="flex items-center gap-2.5 h-10 w-full rounded-control border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Icon name="logout" size={16} className="shrink-0 text-slate-400" />
-                  <span className="flex-1 text-left">Sign Out</span>
-                </button>
-              </div>
-            </aside>
-          </div>
-        )}
+        <PortalSidebar
+          portalTitle={`${portalName[role]} Portal`}
+          navLabel={`${portalName[role]} portal`}
+          sectionLabel="Navigation"
+          items={items
+            .filter((n) => !n.hiddenInNav && n.id !== "notifications")
+            .map((n) => ({ id: n.id, label: n.label, icon: n.icon }))}
+          activeId={current.id}
+          onSelect={go}
+          officeTitle={portalName[role]}
+          officeSubtitle={user.office}
+          onSignOut={onSignOut}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((c) => !c)}
+          mobileOpen={mobileOpen}
+          onCloseMobile={closeMobile}
+        />
 
         <div className="flex-1 min-w-0 flex flex-col">
           <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur-md border-b border-border shadow-[0_1px_2px_rgb(15_35_66/0.04)] pt-[env(safe-area-inset-top)] print:hidden">
             <div className="h-16 px-3 sm:px-6 flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setMenu((m) => !m)}
-                aria-label={menu ? "Hide menu" : "Show menu"}
-                aria-expanded={menu}
+                onClick={toggleSidebar}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!collapsed}
                 className="size-9.5 grid place-items-center rounded-control text-text-muted hover:text-text hover:bg-info-soft cursor-pointer transition-colors"
               >
                 <Icon name="menu" size={19} />
@@ -2653,7 +2580,7 @@ export function RolePortal({
             <div
               className={clsx(
                 "mx-auto w-full transition-[max-width] duration-200",
-                menu ? "max-w-6xl" : "max-w-[96rem]",
+                collapsed ? "max-w-[96rem]" : "max-w-6xl",
               )}
             >
               {onAccount ? (
