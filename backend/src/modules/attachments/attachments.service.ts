@@ -1,6 +1,44 @@
+import fs from 'fs'
 import path from 'path'
 import { pool } from '../../config/db'
+import { storageConfig } from '../../config/storage'
 import { auditService } from '../audit/audit.service'
+
+interface StoredFileBlob {
+  mimeType: string
+  base64: string
+  sizeBytes: number
+}
+
+function guessMimeType(filename: string): string {
+  const ext = path.extname(filename).toLowerCase()
+  if (ext === '.pdf') return 'application/pdf'
+  if (ext === '.png') return 'image/png'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  return 'application/octet-stream'
+}
+
+function readUploadedFileBlob(filename?: string | null): StoredFileBlob | null {
+  if (!filename) return null
+  const safeName = path.basename(filename)
+  if (!safeName) return null
+  const uploadRoot = path.resolve(storageConfig.uploadDir)
+  const fullPath = path.resolve(uploadRoot, safeName)
+  if (!fullPath.startsWith(uploadRoot)) return null
+  if (!fs.existsSync(fullPath)) return null
+  try {
+    const buf = fs.readFileSync(fullPath)
+    if (buf.length === 0 || buf.length > storageConfig.maxFileSizeBytes) return null
+    return {
+      mimeType: guessMimeType(safeName),
+      base64: buf.toString('base64'),
+      sizeBytes: buf.length,
+    }
+  } catch (err) {
+    console.warn('[attachmentsService] Could not persist uploaded file blob to DB:', safeName, err)
+    return null
+  }
+}
 
 export type SubmissionStatus =
   | 'Submitted'
@@ -79,7 +117,7 @@ const SUBMISSION_SELECT_SQL = `
     d.submitted_by,
     d.is_late,
     d.payroll_type_id,
-    d.history,
+    (d.history - 'fileBlobs') AS history,
     e.employee_no,
     COALESCE(
       NULLIF(TRIM(CONCAT_WS(' ', e.first_name, e.middle_name, e.last_name)), ''),
@@ -313,15 +351,19 @@ export const attachmentsService = {
     const todayIso = nowIso.split('T')[0]
     const normalizedAttachments: VerificationAttachment[] =
       data.attachments && data.attachments.length > 0
-        ? data.attachments.map((att) => ({
-            requirementId: att.requirementId || 'doc-primary',
-            filename: att.filename,
-            originalName: att.originalName,
-            documentType: att.documentType || 'Supporting Document',
-            available: att.available !== false,
-            previewAvailable: att.previewAvailable !== false,
-            uploadedAt: att.uploadedAt || nowIso,
-          }))
+        ? data.attachments.map((att) => {
+            const serverFilename = String(att.storedFilename || att.filename)
+            return {
+              requirementId: att.requirementId || 'doc-primary',
+              filename: serverFilename,
+              storedFilename: serverFilename,
+              originalName: att.originalName,
+              documentType: att.documentType || 'Supporting Document',
+              available: att.available !== false,
+              previewAvailable: att.previewAvailable !== false,
+              uploadedAt: att.uploadedAt || nowIso,
+            }
+          })
         : [
             {
               requirementId: 'doc-primary',
@@ -332,6 +374,15 @@ export const attachmentsService = {
               uploadedAt: nowIso,
             },
           ]
+
+    const fileBlobs: Record<string, StoredFileBlob> = {}
+    for (const att of normalizedAttachments) {
+      const key = path.basename(String(att.storedFilename || att.filename || ''))
+      if (key && !fileBlobs[key]) {
+        const blob = readUploadedFileBlob(key)
+        if (blob) fileBlobs[key] = blob
+      }
+    }
 
     const firstFilename = normalizedAttachments[0]?.filename || 'document.pdf'
     const docTypeName =
@@ -354,6 +405,7 @@ export const attachmentsService = {
       attachments: normalizedAttachments,
       versions: initialVersions,
       resubmittedOn: data.resubmittedOn || [],
+      ...(Object.keys(fileBlobs).length > 0 ? { fileBlobs } : {}),
     }
 
     const client = await pool.connect()
@@ -487,6 +539,25 @@ export const attachmentsService = {
             ...(humanName ? { originalName: humanName } : {}),
           }
         })
+        const existingBlobRes = await client.query(
+          `SELECT history->'fileBlobs' AS file_blobs FROM documents WHERE id = $1 LIMIT 1`,
+          [numId],
+        )
+        const existingBlobs: Record<string, StoredFileBlob> =
+          existingBlobRes.rows[0]?.file_blobs &&
+          typeof existingBlobRes.rows[0].file_blobs === 'object' &&
+          !Array.isArray(existingBlobRes.rows[0].file_blobs)
+            ? { ...existingBlobRes.rows[0].file_blobs }
+            : {}
+
+        for (const att of nextAttachments) {
+          const key = path.basename(String(att.storedFilename || att.filename || ''))
+          if (key && !existingBlobs[key]) {
+            const blob = readUploadedFileBlob(key)
+            if (blob) existingBlobs[key] = blob
+          }
+        }
+
         const nextVersions = updateData.versions ?? existing.versions ?? []
         const nextResubmittedOn = updateData.resubmittedOn ?? existing.resubmittedOn ?? []
         const nextReturnInfo = updateData.returnInfo ?? existing.returnInfo
@@ -497,6 +568,7 @@ export const attachmentsService = {
           resubmittedOn: nextResubmittedOn,
           ...(nextReturnInfo ? { returnInfo: nextReturnInfo } : {}),
           ...(nextTransmittal ? { transmittal: nextTransmittal } : {}),
+          ...(Object.keys(existingBlobs).length > 0 ? { fileBlobs: existingBlobs } : {}),
         }
         const firstFilename = nextAttachments[0]?.storedFilename || nextAttachments[0]?.filename
         const docTypesSummary = Array.from(
