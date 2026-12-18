@@ -1,7 +1,23 @@
-let rawBaseUrl = (
-  import.meta.env.VITE_API_URL ||
+const PRODUCTION_API_URL =
   'https://group-1-automated-payroll-management-system-production-a144f8b1.up.railway.app/api'
-).trim()
+
+function isLocalBrowserHost(): boolean {
+  if (typeof window === 'undefined') return false
+  const host = window.location.hostname
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+}
+
+function isLocalApiUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url.trim())
+}
+
+const configuredUrl = String(import.meta.env.VITE_API_URL || '').trim()
+let rawBaseUrl =
+  configuredUrl && (isLocalBrowserHost() || !isLocalApiUrl(configuredUrl))
+    ? configuredUrl
+    : isLocalBrowserHost() && import.meta.env.DEV
+      ? 'http://localhost:3000/api'
+      : PRODUCTION_API_URL
 
 if (rawBaseUrl && !rawBaseUrl.startsWith('http://') && !rawBaseUrl.startsWith('https://')) {
   rawBaseUrl = `https://${rawBaseUrl}`
@@ -11,7 +27,7 @@ if (!rawBaseUrl.endsWith('/api') && !rawBaseUrl.includes('/api/')) {
   rawBaseUrl = `${rawBaseUrl}/api`
 }
 
-const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '')
+export const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '')
 
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown

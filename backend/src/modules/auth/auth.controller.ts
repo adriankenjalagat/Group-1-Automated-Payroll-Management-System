@@ -129,4 +129,29 @@ export const authController = {
       res.status(status).json({ message: error.message || 'Failed to update profile photo.' })
     }
   },
+
+  async changePassword(req: AuthenticatedRequest, res: Response): Promise<void> {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Authentication required.' })
+      return
+    }
+    const { currentPassword, newPassword } = req.body as {
+      currentPassword?: string
+      newPassword?: string
+    }
+    const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || null
+    try {
+      const result = await authService.changePassword(
+        req.user.id,
+        currentPassword || '',
+        newPassword || '',
+        ip,
+      )
+      res.status(200).json(result)
+    } catch (error: any) {
+      console.error('[authController] changePassword error:', error)
+      const status = error.statusCode || 400
+      res.status(status).json({ message: error.message || 'Failed to change password.' })
+    }
+  },
 }

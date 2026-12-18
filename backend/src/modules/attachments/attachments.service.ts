@@ -545,6 +545,42 @@ export const attachmentsService = {
         )
       }
 
+      if (updateData.transmittal || updateData.status?.toUpperCase() === 'TRANSMITTED') {
+        const trNo = String(updateData.transmittal?.id || `TR-SUB-${numId}`).trim().slice(0, 100)
+        const fromOfficeRes = await client.query(
+          `SELECT id FROM offices WHERE UPPER(code) = 'HRO' OR LOWER(name) LIKE '%human resource%' ORDER BY id ASC LIMIT 1`,
+        )
+        const toOfficeRes = await client.query(
+          `SELECT id FROM offices WHERE UPPER(code) = 'ACCT' OR LOWER(name) LIKE '%accounting%' ORDER BY id ASC LIMIT 1`,
+        )
+        const fallbackOfficeRes = await client.query(`SELECT id FROM offices ORDER BY id ASC LIMIT 1`)
+        const trStatusRes = await client.query(
+          `SELECT id FROM statuses WHERE category = 'TRANSMITTAL' AND code = 'SENT' LIMIT 1`,
+        )
+        const fromOfficeId = Number(fromOfficeRes.rows[0]?.id || fallbackOfficeRes.rows[0]?.id)
+        const toOfficeId = Number(toOfficeRes.rows[0]?.id || fallbackOfficeRes.rows[0]?.id)
+        const trStatusId = Number(trStatusRes.rows[0]?.id || 0)
+
+        if (fromOfficeId && toOfficeId && trStatusId) {
+          const sentAt = updateData.transmittal?.issuedAt || new Date().toISOString()
+          const trRes = await client.query(
+            `INSERT INTO transmittals (transmittal_no, from_office_id, to_office_id, created_by, sent_at, status_id)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (transmittal_no) DO UPDATE
+             SET sent_at = COALESCE(transmittals.sent_at, EXCLUDED.sent_at)
+             RETURNING id`,
+            [trNo, fromOfficeId, toOfficeId, verifierId, sentAt, trStatusId],
+          )
+          const transmittalId = Number(trRes.rows[0].id)
+          await client.query(
+            `INSERT INTO transmittal_items (transmittal_id, document_id)
+             VALUES ($1, $2)
+             ON CONFLICT (transmittal_id, document_id) DO NOTHING`,
+            [transmittalId, numId],
+          )
+        }
+      }
+
       await auditService.logAction(
         verifierId,
         `Updated submission SUB-${numId} - Status: ${updateData.status || existing.status}`,
