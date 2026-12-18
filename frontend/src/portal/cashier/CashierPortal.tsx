@@ -10,6 +10,7 @@ import {
   type TrackablePayrollItem,
 } from "../shared/PayrollTimeline"
 import { OfficialAdaForm, OfficialPayrollForm } from "../shared/msuTemplates"
+import { printActiveDocument } from "../shared/printDocument"
 import {
   cashierReadiness,
   excludedEmployees,
@@ -1113,7 +1114,10 @@ function GeneratedDocuments({
       "Print Initiated",
       "Browser print dialog requested; physical printing was not confirmed.",
     )
-    window.print()
+    printActiveDocument({
+      title: `MSU–Naawan · ${selected.document.type} (${selected.document.reference})`,
+      landscape: selected.document.type === "Payroll Register",
+    })
   }
   const download = () => {
     if (!selected?.document.downloadable) return

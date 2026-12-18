@@ -130,7 +130,7 @@ export interface LandBankExport {
 export function isValidLandBankAccount(accountNumber?: string | null): boolean {
   if (!accountNumber) return false
   const clean = accountNumber.trim()
-  if (!/^\d{10,16}$/.test(clean)) return false
+  if (!/^\d{10}$/.test(clean)) return false
   if (/^(\d)\1+$/.test(clean)) return false
   if (clean === '1234567890' || clean === '0123456789' || clean === '9876543210') return false
   return true

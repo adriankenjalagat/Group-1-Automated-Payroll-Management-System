@@ -260,8 +260,8 @@ type Draft = {
 type EditorMode = { kind: 'add' } | { kind: 'edit'; userId: string }
 
 function isValidLandBankInput(raw: string): boolean {
-  const clean = raw.replace(/[\s-]/g, '').trim()
-  if (!/^\d{10,16}$/.test(clean)) return false
+  const clean = raw.replace(/\D/g, '').trim()
+  if (!/^\d{10}$/.test(clean)) return false
   if (/^(\d)\1+$/.test(clean)) return false
   if (clean === '1234567890' || clean === '0123456789' || clean === '9876543210') return false
   return true
@@ -366,10 +366,10 @@ function UserEditor({
       if (!cleanBank) {
         next.bankAccountNumber = 'Bank account number is required when adding a user.'
       } else if (!isValidLandBankInput(cleanBank)) {
-        next.bankAccountNumber = 'Enter a valid 10 to 16-digit LandBank account number.'
+        next.bankAccountNumber = 'Enter a valid 10-digit LandBank account number.'
       }
     } else if (cleanBank && !draft.bankAccountNumber.includes('*') && !isValidLandBankInput(cleanBank)) {
-      next.bankAccountNumber = 'Enter a valid 10 to 16-digit LandBank account number.'
+      next.bankAccountNumber = 'Enter a valid 10-digit LandBank account number.'
     }
     setErrors(next)
     return Object.keys(next).length === 0
@@ -581,14 +581,14 @@ function UserEditor({
           <TextField
             label={mode.kind === 'add' ? 'LandBank Account Number (Required)' : 'LandBank Account Number'}
             value={draft.bankAccountNumber}
-            onChange={(event) => set('bankAccountNumber', event.target.value.replace(/[^\d\s-]/g, ''))}
+            onChange={(event) => set('bankAccountNumber', event.target.value.replace(/\D/g, '').slice(0, 10))}
             error={errors.bankAccountNumber}
             required={mode.kind === 'add'}
             inputMode="numeric"
-            maxLength={19}
+            maxLength={10}
             autoComplete="off"
-            placeholder="e.g. 042110456789"
-            hint="Required for payroll disbursement. Enter a valid 10 to 16-digit LandBank account number."
+            placeholder="e.g. 0421104567"
+            hint="Required for payroll disbursement. Enter a valid 10-digit LandBank account number."
           />
           <SelectField
             label="Linked Employee Record (optional)"

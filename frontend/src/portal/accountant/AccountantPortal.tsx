@@ -143,31 +143,24 @@ function MultilineField({
 }) {
   return (
     <div>
-      <p className="mb-1.5 text-sm font-medium">
+      <label className="mb-1.5 block text-sm font-medium">
         {label}
         {required ? " *" : ""}
-      </p>
-      <div
-        role="textbox"
-        aria-multiline="true"
+      </label>
+      <textarea
         aria-label={label}
         aria-required={required}
         aria-invalid={Boolean(error) || undefined}
-        contentEditable
-        suppressContentEditableWarning
-        data-placeholder={placeholder}
-        onInput={(event) =>
-          onChange(
-            event.currentTarget.textContent?.replace(/\u00a0/g, " ") ?? "",
-          )
-        }
+        required={required}
+        rows={4}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
         className={clsx(
-          "min-h-28 rounded-control border bg-surface p-3.5 text-sm outline-none empty:before:pointer-events-none empty:before:text-text-muted empty:before:content-[attr(data-placeholder)] focus:border-primary",
+          "block w-full min-h-28 resize-y rounded-control border bg-surface p-3.5 text-sm text-text placeholder:text-text-muted outline-none focus:border-primary",
           error ? "border-danger" : "border-border-strong",
         )}
-      >
-        {value}
-      </div>
+      />
       {error && (
         <p className="mt-1.5 text-xs font-medium text-danger">{error}</p>
       )}

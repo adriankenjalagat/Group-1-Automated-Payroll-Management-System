@@ -239,7 +239,7 @@ export const usersService = {
     }
 
     if (cleanBankAccount && !isValidLandBankAccount(cleanBankAccount)) {
-      const err = new Error('Enter a valid 10 to 16-digit LandBank account number.')
+      const err = new Error('Enter a valid 10-digit LandBank account number.')
       ;(err as any).statusCode = 400
       throw err
     }
@@ -498,7 +498,7 @@ export const usersService = {
       if (data.bankAccountNumber !== undefined && !String(data.bankAccountNumber).includes('*')) {
         const cleanBank = String(data.bankAccountNumber || '').replace(/[\s-]/g, '').trim()
         if (cleanBank && !isValidLandBankAccount(cleanBank)) {
-          const err = new Error('Enter a valid 10 to 16-digit LandBank account number.')
+          const err = new Error('Enter a valid 10-digit LandBank account number.')
           ;(err as any).statusCode = 400
           throw err
         }

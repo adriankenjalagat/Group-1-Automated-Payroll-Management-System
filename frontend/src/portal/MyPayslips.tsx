@@ -6,6 +6,7 @@ import {
   PayrollTimeline,
   buildPayslipTimeline,
 } from "./shared/PayrollTimeline"
+import { printActiveDocument } from "./shared/printDocument"
 
 // ---------------------------------------------------------------------------------------------
 // Reusable payslip record model. In production these records are generated from approved and
@@ -342,7 +343,7 @@ export function MyPayslips({
     const timer = setTimeout(() => {
       setPrintRequested(false)
       try {
-        window.print()
+        printActiveDocument({ title: "MSU–Naawan · Official Employee Payslip" })
         setNotice(
           "Print dialog requested for this payslip. If no dialog appeared, printing may be blocked in this preview environment.",
         )
