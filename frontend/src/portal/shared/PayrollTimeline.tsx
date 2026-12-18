@@ -1092,19 +1092,9 @@ export function PayrollTimeline({
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-text">
-                        {stage.step}. {stage.label}
-                      </p>
-                      <p className="text-[0.7rem] text-text-muted">
-                        Owner: <span className="font-medium text-text">{stage.owner}</span>
-                        {mine && (
-                          <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[0.625rem] font-semibold text-on-accent">
-                            Your role
-                          </span>
-                        )}
-                      </p>
-                    </div>
+                    <p className="min-w-0 text-xs font-semibold text-text leading-snug">
+                      {stage.step}. {stage.label}
+                    </p>
                     <StatusBadge
                       tone={tone}
                       icon={
@@ -1117,6 +1107,16 @@ export function PayrollTimeline({
                     >
                       {stateLabel}
                     </StatusBadge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[0.7rem] text-text-muted">
+                    <span>
+                      Owner: <span className="font-medium text-text">{stage.owner}</span>
+                    </span>
+                    {mine && (
+                      <span className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full bg-accent px-2 py-0.5 text-[0.625rem] font-semibold leading-none text-on-accent">
+                        Your role
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-text-muted leading-relaxed">
                     {stage.note ?? stage.description}

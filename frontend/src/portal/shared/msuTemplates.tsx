@@ -762,7 +762,7 @@ export function OfficialPayrollForm({
                 </th>
                 {showTax && (
                   <th className="p-2.5 border-r border-border text-right">
-                    Less: Withholding Tax
+                    Less: Total Deductions
                   </th>
                 )}
                 <th className="p-2.5 border-r border-border text-right">

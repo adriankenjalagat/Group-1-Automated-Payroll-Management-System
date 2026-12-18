@@ -31,8 +31,8 @@ export function Alert({ tone = 'info', title, children }: { tone?: Tone; title?:
 
 export function StatusBadge({ tone, icon, children }: { tone: Tone; icon: IconName; children: ReactNode }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight', tones[tone].box)}>
-      <Icon name={icon} size={12} /> {children}
+    <span className={clsx('inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight', tones[tone].box)}>
+      <Icon name={icon} size={12} className="shrink-0" /> {children}
     </span>
   )
 }

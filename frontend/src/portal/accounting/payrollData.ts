@@ -27,6 +27,25 @@ export type PayrollCorrection = {
   recordedAt: string
 }
 
+export type PayrollDeduction = {
+  id: string
+  name: string
+  basis: string
+  amount: number
+  explanation: string
+}
+
+export const DEDUCTION_CATEGORIES = [
+  "Attendance / Tardiness / Absences",
+  "GSIS Policy / Consolidated Loan",
+  "Pag-IBIG Multi-Purpose / Calamity Loan",
+  "LandBank Salary Loan",
+  "MSU–Naawan Coop / Union Dues",
+  "PhilHealth / GSIS Arrears",
+  "BIR Withholding Tax Adjustment",
+  "Other Authorized Deduction",
+] as const
+
 export type PayrollRow = {
   employeeId: string
   employeeName: string
@@ -46,13 +65,7 @@ export type PayrollRow = {
   approvedAbsenceSummary: string
   basicPay?: number
   adjustments: PayrollAdjustment[]
-  deductions: {
-    id: string
-    name: string
-    basis: string
-    amount: number
-    explanation: string
-  }[]
+  deductions: PayrollDeduction[]
   calculationStatus: CalculationStatus
   limitation?: string
   computationExplanation: string
@@ -488,15 +501,162 @@ export function sourcesFromTransmittals(
   )
 }
 
+function round2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100
+}
+
+/**
+ * Computes mandatory Philippine government statutory deductions matching
+ * MSU–Naawan / RA 8291 (GSIS), RA 11223 (PhilHealth), HDMF (Pag-IBIG),
+ * and BIR TRAIN Law / EWT schedules.
+ */
+export function computeStatutoryDeductions(params: {
+  employeeId: string
+  basicPay: number
+  employmentType: string
+  payrollTypeId: string
+}): PayrollDeduction[] {
+  const { employeeId, basicPay, employmentType, payrollTypeId } = params
+  if (!Number.isFinite(basicPay) || basicPay <= 0) return []
+
+  const lowerType = `${employmentType} ${payrollTypeId}`.toLowerCase()
+  const isJobOrderOrLecturer = /job-order|job order|lecturer/.test(lowerType)
+  const isContractual = /contractual/.test(lowerType)
+  const isIncentiveOrOvertime = /incentive|overtime/.test(lowerType)
+  const isPermanentOrRegular =
+    !isJobOrderOrLecturer &&
+    !isContractual &&
+    !isIncentiveOrOvertime &&
+    /permanent|regular|temporary/.test(lowerType)
+
+  const items: PayrollDeduction[] = []
+
+  if (isPermanentOrRegular) {
+    const gsis = round2(basicPay * 0.09)
+    if (gsis > 0) {
+      items.push({
+        id: `STAT-GSIS-${employeeId}`,
+        name: "GSIS Life & Retirement Premium (9%)",
+        basis: "RA 8291 · 9% of Basic Pay",
+        amount: gsis,
+        explanation: `9% mandatory GSIS employee contribution on ₱${basicPay.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} basic salary.`,
+      })
+    }
+
+    const phBase = Math.min(Math.max(basicPay, 10000), 100000)
+    const philHealth = round2(phBase * 0.025)
+    if (philHealth > 0) {
+      items.push({
+        id: `STAT-PHIC-${employeeId}`,
+        name: "PhilHealth Contribution (2.5%)",
+        basis: "RA 11223 · 2.5% employee share",
+        amount: philHealth,
+        explanation: `2.5% mandatory PhilHealth employee share on ₱${phBase.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} salary base.`,
+      })
+    }
+
+    const pagIbig = 200
+    items.push({
+      id: `STAT-HDMF-${employeeId}`,
+      name: "Pag-IBIG HDMF Contribution",
+      basis: "HDMF · Standard monthly contribution",
+      amount: pagIbig,
+      explanation: "Mandatory Pag-IBIG Fund monthly employee contribution.",
+    })
+
+    const taxableBase = Math.max(0, round2(basicPay - (gsis + philHealth + pagIbig)))
+    let withholdingTax: number
+    if (taxableBase <= 20833.33) {
+      withholdingTax = 0
+    } else if (taxableBase <= 33333.33) {
+      withholdingTax = round2((taxableBase - 20833.33) * 0.15)
+    } else if (taxableBase <= 66666.67) {
+      withholdingTax = round2(1875 + (taxableBase - 33333.33) * 0.2)
+    } else if (taxableBase <= 166666.67) {
+      withholdingTax = round2(8541.67 + (taxableBase - 66666.67) * 0.25)
+    } else {
+      withholdingTax = round2(33541.67 + (taxableBase - 166666.67) * 0.3)
+    }
+    if (withholdingTax > 0) {
+      items.push({
+        id: `STAT-TAX-${employeeId}`,
+        name: "BIR Withholding Tax (TRAIN Law)",
+        basis: `Taxable base ₱${taxableBase.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        amount: withholdingTax,
+        explanation: "Monthly income tax withheld per BIR TRAIN Law graduated schedule.",
+      })
+    }
+  } else if (isContractual) {
+    const phBase = Math.min(Math.max(basicPay, 10000), 100000)
+    const philHealth = round2(phBase * 0.025)
+    const pagIbig = 200
+    items.push(
+      {
+        id: `STAT-PHIC-${employeeId}`,
+        name: "PhilHealth Contribution (2.5%)",
+        basis: "RA 11223 · 2.5% employee share",
+        amount: philHealth,
+        explanation: "Mandatory PhilHealth monthly employee share.",
+      },
+      {
+        id: `STAT-HDMF-${employeeId}`,
+        name: "Pag-IBIG HDMF Contribution",
+        basis: "HDMF · Standard monthly contribution",
+        amount: pagIbig,
+        explanation: "Mandatory Pag-IBIG Fund monthly employee contribution.",
+      },
+    )
+    const taxableBase = Math.max(0, round2(basicPay - (philHealth + pagIbig)))
+    if (taxableBase > 20833.33) {
+      const withholdingTax =
+        taxableBase <= 33333.33
+          ? round2((taxableBase - 20833.33) * 0.15)
+          : round2(1875 + (taxableBase - 33333.33) * 0.2)
+      items.push({
+        id: `STAT-TAX-${employeeId}`,
+        name: "BIR Withholding Tax (TRAIN Law)",
+        basis: `Taxable base ₱${taxableBase.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        amount: withholdingTax,
+        explanation: "Monthly income tax withheld per BIR TRAIN Law schedule.",
+      })
+    }
+  } else if (isJobOrderOrLecturer) {
+    const ewt = round2(basicPay * 0.02)
+    if (ewt > 0) {
+      items.push({
+        id: `STAT-EWT-${employeeId}`,
+        name: "BIR Expanded Withholding Tax (2% EWT)",
+        basis: "BIR EWT · 2% on COS / JO / Lecturer fees",
+        amount: ewt,
+        explanation: `2% expanded withholding tax on ₱${basicPay.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} gross service fee.`,
+      })
+    }
+  } else if (isIncentiveOrOvertime && basicPay > 10000) {
+    const tax = round2((basicPay - 10000) * 0.1)
+    if (tax > 0) {
+      items.push({
+        id: `STAT-OT-TAX-${employeeId}`,
+        name: "BIR Withholding Tax (Overtime / Incentive)",
+        basis: "10% on amount exceeding ₱10,000 threshold",
+        amount: tax,
+        explanation: "Withholding tax applied to taxable incentive / overtime payout.",
+      })
+    }
+  }
+
+  return items
+}
+
 export function rowTotals(row: PayrollRow) {
-  const adjustments = row.adjustments.reduce(
-    (sum, item) => sum + item.amount,
-    0,
+  const adjustments = round2(
+    row.adjustments.reduce((sum, item) => sum + item.amount, 0),
   )
-  const basic = row.basicPay ?? 0
-  const gross = basic + adjustments
-  const deductions = row.deductions.reduce((sum, item) => sum + item.amount, 0)
-  return { basic, adjustments, gross, deductions, net: gross - deductions }
+  const basic = round2(row.basicPay ?? 0)
+  const gross = round2(basic + adjustments)
+  const deductions = round2(
+    row.deductions.reduce((sum, item) => sum + item.amount, 0),
+  )
+  return { basic, adjustments, gross, deductions, net: round2(Math.max(0, gross - deductions)) }
 }
 
 export function draftTotals(draft: PayrollDraft) {
