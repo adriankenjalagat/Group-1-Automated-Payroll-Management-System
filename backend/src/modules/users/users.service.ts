@@ -534,9 +534,7 @@ export const usersService = {
             : []
 
       if (candidateRoles.length > 0) {
-        const validatedRoles = candidateRoles.filter((r): r is UserRole =>
-          SRS_ROLES.includes(r as UserRole),
-        )
+        const validatedRoles = normalizeRoles(candidateRoles)
         if (validatedRoles.length === 0) {
           const err = new Error(`Invalid role. Authorized roles: ${SRS_ROLES.join(', ')}`)
           ;(err as any).statusCode = 400

@@ -1,4 +1,4 @@
-import { apiClient } from './client'
+import { API_BASE_URL, apiClient } from './client'
 import type { Submission } from '../portal/MySubmissions'
 import type { VerificationSubmission } from '../portal/hr/DocumentVerification'
 
@@ -57,8 +57,7 @@ export const submissionsApi = {
   },
 
   downloadFileUrl: (id: string | number, filename?: string): string => {
-    const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
     const query = filename ? `?filename=${encodeURIComponent(filename)}` : ''
-    return `${base}/attachments/${id}/download${query}`
+    return `${API_BASE_URL}/attachments/${id}/download${query}`
   },
 }

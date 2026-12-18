@@ -5,7 +5,8 @@ import { usersService } from './users.service'
 function parseId(param: string | string[] | undefined): number | null {
   const raw = Array.isArray(param) ? param[0] : param
   if (!raw) return null
-  const num = parseInt(raw, 10)
+  const cleaned = raw.trim().replace(/^USR-/i, '')
+  const num = parseInt(cleaned, 10)
   return isNaN(num) ? null : num
 }
 

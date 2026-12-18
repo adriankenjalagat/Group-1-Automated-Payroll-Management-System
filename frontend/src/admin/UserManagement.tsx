@@ -628,27 +628,67 @@ function ConfirmationDialog({
   onClose,
   onConfirm,
 }: {
-  kind: 'reset' | 'deactivate'
+  kind: 'reset' | 'deactivate' | 'activate'
   user: DirectoryUser
   onClose: () => void
-  onConfirm: () => void
+  onConfirm: () => Promise<void> | void
 }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const reset = kind === 'reset'
+  const activate = kind === 'activate'
+  const tempPassword = `${user.username}#2026`
+
+  const handleConfirm = async () => {
+    setError('')
+    setSaving(true)
+    try {
+      await onConfirm()
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update account in database.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
-    <Modal title={reset ? 'Reset Password?' : 'Deactivate Account?'} onClose={onClose}>
-      <Alert tone={reset ? 'info' : 'warning'} title={reset ? 'Demonstration reset only' : 'Preserve account history'}>
+    <Modal
+      title={reset ? 'Reset Password?' : activate ? 'Reactivate Account?' : 'Deactivate Account?'}
+      onClose={onClose}
+    >
+      {error && (
+        <div className="mb-4">
+          <Alert tone="danger" title="Action failed">{error}</Alert>
+        </div>
+      )}
+      <Alert
+        tone={reset || activate ? 'info' : 'warning'}
+        title={reset ? 'Reset user password in database' : activate ? 'Restore account access' : 'Preserve account history'}
+      >
         {reset
-          ? `Simulate an administrative password reset for ${user.name}. No password will be generated, shown, stored, or delivered.`
-          : `Deactivate ${user.name}'s access without deleting the account or its historical identity.`}
+          ? `Reset ${user.name}'s password in PostgreSQL to temporary password "${tempPassword}".`
+          : activate
+            ? `Reactivate ${user.name}'s account so they can sign in again.`
+            : `Deactivate ${user.name}'s access without deleting the account or its historical records.`}
       </Alert>
       <p className="mt-4 text-sm leading-relaxed text-text-muted">
         {reset
-          ? 'The future backend must require a new password at the next sign-in and securely handle the reset.'
-          : 'The account will remain available for authorized review. Deactivated accounts and audit history are preserved.'}
+          ? 'The updated password hash will be saved immediately in the database and logged in the audit trail.'
+          : activate
+            ? 'This will re-enable sign-in access for the account immediately.'
+            : 'The account will be blocked from signing in while preserving all historical payroll and approval records.'}
       </p>
       <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button type="button" onClick={onConfirm}>{reset ? 'Confirm Demo Reset' : 'Confirm Deactivation'}</Button>
+        <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button type="button" onClick={() => void handleConfirm()} disabled={saving}>
+          {saving
+            ? 'Saving...'
+            : reset
+              ? 'Confirm Password Reset'
+              : activate
+                ? 'Confirm Reactivation'
+                : 'Confirm Deactivation'}
+        </Button>
       </div>
     </Modal>
   )
@@ -694,7 +734,7 @@ export function UserManagement({
   const [status, setStatus] = useState<DirectoryStatus | ''>(preset.status === 'deactivated' ? 'Deactivated' : '')
   const [dialog, setDialog] = useState<
     | EditorMode
-    | { kind: 'view' | 'reset' | 'deactivate'; userId: string }
+    | { kind: 'view' | 'reset' | 'deactivate' | 'activate'; userId: string }
     | null
   >(null)
   const [notice, setNotice] = useState('')
@@ -774,61 +814,99 @@ export function UserManagement({
     } else if (dialog?.kind === 'edit') {
       const before = directory.find((user) => user.userId === dialog.userId)
       const cleanBank = draft.bankAccountNumber.replace(/[\s-]/g, '').trim()
-      const maskedBank =
-        cleanBank && !draft.bankAccountNumber.includes('*')
-          ? `${'*'.repeat(Math.max(0, cleanBank.length - 4))}${cleanBank.slice(-4)}`
-          : before?.bankAccountNumber
-
-      setDirectory((current) => current.map((user) => user.userId === dialog.userId ? {
-        ...user,
-        name: draft.name.trim(),
-        username: draft.username.trim().toLowerCase(),
-        role: draft.role as SystemRole,
-        employeeId: draft.employeeId || null,
-        bankAccountNumber: maskedBank,
-        payrollTypeIds: draft.payrollTypeIds,
-        simulated: true,
-      } : user))
-
       const numericUserId = parseInt(String(dialog.userId).replace(/^USR-/i, ''), 10)
-      if (!isNaN(numericUserId)) {
-        apiClient
-          .put(`/users/${numericUserId}`, {
-            name: draft.name.trim(),
-            role: draft.role,
-            payrollTypeIds: draft.payrollTypeIds,
-            bankAccountNumber: !draft.bankAccountNumber.includes('*') ? cleanBank : undefined,
-          })
-          .catch((err) => console.warn('Backend user update sync notice:', err))
+      if (isNaN(numericUserId)) {
+        throw new Error('Invalid user account ID.')
       }
 
-      setNotice('User changes saved.')
-      record(
-        before?.role !== draft.role ? 'Changed a local demonstration user role for' : 'Updated a local demonstration account for',
-        draft.name.trim(),
-        'User changes saved',
-      )
+      try {
+        const res = await apiClient.put<any>(`/users/${numericUserId}`, {
+          name: draft.name.trim(),
+          role: draft.role,
+          payrollTypeIds: draft.payrollTypeIds,
+          bankAccountNumber:
+            cleanBank && !draft.bankAccountNumber.includes('*') ? cleanBank : undefined,
+        })
+        const updatedUser = res?.user || res
+        const maskedBank =
+          updatedUser?.bankAccountNumber ||
+          (cleanBank && !draft.bankAccountNumber.includes('*')
+            ? `${'*'.repeat(Math.max(0, cleanBank.length - 4))}${cleanBank.slice(-4)}`
+            : before?.bankAccountNumber)
+
+        setDirectory((current) =>
+          current.map((user) =>
+            user.userId === dialog.userId
+              ? {
+                  ...user,
+                  name: updatedUser?.name || draft.name.trim(),
+                  username: updatedUser?.username || draft.username.trim().toLowerCase(),
+                  role: draft.role as SystemRole,
+                  employeeId: draft.employeeId || user.employeeId,
+                  bankAccountNumber: maskedBank,
+                  payrollTypeIds: updatedUser?.payrollTypeIds || draft.payrollTypeIds,
+                }
+              : user,
+          ),
+        )
+
+        setNotice(`User changes for ${draft.name.trim()} saved to PostgreSQL database.`)
+        record(
+          before?.role !== draft.role ? 'Updated user role for' : 'Updated user account for',
+          draft.name.trim(),
+          'User changes saved to database',
+        )
+
+        if (onRefresh) {
+          await onRefresh()
+        }
+        setDialog(null)
+      } catch (err: any) {
+        console.error('Failed to update user in database:', err)
+        setNotice(`Failed to save user changes: ${err?.message || 'Server error'}`)
+        throw err
+      }
+      return
     }
     setDialog(null)
   }
 
-  const resetPassword = () => {
+  const resetPassword = async () => {
     if (!selected) return
-    setNotice(`Password reset recorded for ${selected.name}. No password was generated or sent.`)
-    record('Recorded a password reset for', selected.name, 'Password reset recorded')
+    const numericUserId = parseInt(String(selected.userId).replace(/^USR-/i, ''), 10)
+    if (isNaN(numericUserId)) throw new Error('Invalid user account ID.')
+    const tempPassword = `${selected.username}#2026`
+    await apiClient.put(`/users/${numericUserId}`, { password: tempPassword })
+    setNotice(`Password for ${selected.name} (@${selected.username}) reset in database to "${tempPassword}".`)
+    record('Reset password for', selected.name, 'Password reset saved to database')
     setDialog(null)
   }
 
-  const deactivate = () => {
-    if (!selected || selected.username === me) return
-    setDirectory((current) => current.map((user) =>
-      user.userId === selected.userId ? { ...user, status: 'Deactivated', simulated: true } : user,
-    ))
-    setNotice(`${selected.name}'s account was deactivated.`)
-    record('Deactivated user account for', selected.name, 'Account status updated')
-    apiClient.patch(`/users/${selected.userId}/status`, { status: 'locked' }).catch((err) => {
-      console.warn('Backend user deactivation sync notice:', err)
-    })
+  const updateUserStatus = async (nextStatus: 'active' | 'locked') => {
+    if (!selected) return
+    if (nextStatus === 'locked' && selected.username === me) return
+    const numericUserId = parseInt(String(selected.userId).replace(/^USR-/i, ''), 10)
+    if (isNaN(numericUserId)) throw new Error('Invalid user account ID.')
+    await apiClient.patch(`/users/${numericUserId}/status`, { status: nextStatus })
+    const displayStatus: DirectoryStatus = nextStatus === 'active' ? 'Active' : 'Deactivated'
+    setDirectory((current) =>
+      current.map((user) =>
+        user.userId === selected.userId ? { ...user, status: displayStatus } : user,
+      ),
+    )
+    setNotice(
+      nextStatus === 'active'
+        ? `${selected.name}'s account was reactivated in database.`
+        : `${selected.name}'s account was deactivated in database.`,
+    )
+    record(
+      nextStatus === 'active' ? 'Reactivated user account for' : 'Deactivated user account for',
+      selected.name,
+      'Account status saved to database',
+    )
+    if (onRefresh) {
+      await onRefresh()
+    }
     setDialog(null)
   }
 
@@ -945,16 +1023,27 @@ export function UserManagement({
                               <Button type="button" variant="link" onClick={() => setDialog({ kind: 'view', userId: user.userId })}>View</Button>
                               <Button type="button" variant="link" onClick={() => setDialog({ kind: 'edit', userId: user.userId })}>Edit</Button>
                               <Button type="button" variant="link" onClick={() => setDialog({ kind: 'reset', userId: user.userId })}>Reset Password</Button>
-                              <Button
-                                type="button"
-                                variant="link"
-                                onClick={() => setDialog({ kind: 'deactivate', userId: user.userId })}
-                                disabled={user.status === 'Deactivated' || user.username === me}
-                                title={user.username === me ? 'You cannot deactivate your own administrator account in the system.' : undefined}
-                                className="text-danger hover:text-danger"
-                              >
-                                Deactivate
-                              </Button>
+                              {user.status === 'Deactivated' ? (
+                                <Button
+                                  type="button"
+                                  variant="link"
+                                  onClick={() => setDialog({ kind: 'activate', userId: user.userId })}
+                                  className="text-success hover:text-success"
+                                >
+                                  Reactivate
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="link"
+                                  onClick={() => setDialog({ kind: 'deactivate', userId: user.userId })}
+                                  disabled={user.username === me}
+                                  title={user.username === me ? 'You cannot deactivate your own administrator account in the system.' : undefined}
+                                  className="text-danger hover:text-danger"
+                                >
+                                  Deactivate
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -985,15 +1074,26 @@ export function UserManagement({
                         <Button type="button" variant="secondary" onClick={() => setDialog({ kind: 'view', userId: user.userId })} className="h-11">View</Button>
                         <Button type="button" variant="secondary" onClick={() => setDialog({ kind: 'edit', userId: user.userId })} className="h-11">Edit</Button>
                         <Button type="button" variant="secondary" onClick={() => setDialog({ kind: 'reset', userId: user.userId })} className="h-11">Reset</Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => setDialog({ kind: 'deactivate', userId: user.userId })}
-                          disabled={user.status === 'Deactivated' || user.username === me}
-                          className="h-11 text-danger"
-                        >
-                          Deactivate
-                        </Button>
+                        {user.status === 'Deactivated' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setDialog({ kind: 'activate', userId: user.userId })}
+                            className="h-11 text-success"
+                          >
+                            Reactivate
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setDialog({ kind: 'deactivate', userId: user.userId })}
+                            disabled={user.username === me}
+                            className="h-11 text-danger"
+                          >
+                            Deactivate
+                          </Button>
+                        )}
                       </div>
                     </li>
                   )
@@ -1016,7 +1116,10 @@ export function UserManagement({
         <ConfirmationDialog kind="reset" user={selected} onClose={() => setDialog(null)} onConfirm={resetPassword} />
       )}
       {selected && dialog?.kind === 'deactivate' && (
-        <ConfirmationDialog kind="deactivate" user={selected} onClose={() => setDialog(null)} onConfirm={deactivate} />
+        <ConfirmationDialog kind="deactivate" user={selected} onClose={() => setDialog(null)} onConfirm={() => updateUserStatus('locked')} />
+      )}
+      {selected && dialog?.kind === 'activate' && (
+        <ConfirmationDialog kind="activate" user={selected} onClose={() => setDialog(null)} onConfirm={() => updateUserStatus('active')} />
       )}
     </>
   )

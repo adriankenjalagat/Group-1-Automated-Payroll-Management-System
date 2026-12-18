@@ -48,4 +48,11 @@ export const authApi = {
       profilePhoto,
     })
   },
+
+  changePassword: (currentPassword: string, newPassword: string): Promise<{ success: boolean; message: string }> => {
+    return apiClient.put<{ success: boolean; message: string }>('/auth/change-password', {
+      currentPassword,
+      newPassword,
+    })
+  },
 }

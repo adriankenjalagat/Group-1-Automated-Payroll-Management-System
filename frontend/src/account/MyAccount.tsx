@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { authApi } from '../api/auth'
 import { Alert, Button, PasswordField, PasswordRules, passwordRules } from '../MsuPayroll'
-import { DEMO_PASSWORD, type MockUser } from '../auth/mockData'
+import type { MockUser } from '../auth/mockData'
 import { seedUsers } from '../admin/data'
 
 export type AccountProfile = {
@@ -24,7 +24,6 @@ export function profileFor(user: MockUser, role: string): AccountProfile {
   }
 }
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const card = 'elevate rounded-card bg-surface p-5 sm:p-8'
 
 function ReadOnlyDetail({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -205,9 +204,10 @@ function ProfilePhoto({
 export function ChangePassword({ onCancel }: { onCancel?: () => void } = {}) {
   const [f, setF] = useState({ cur: '', next: '', confirm: '' })
   const [errors, setErrors] = useState<Partial<typeof f>>({})
+  const [serverError, setServerError] = useState('')
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
-  const set = (k: keyof typeof f) => (v: string) => { setDone(false); setF((s) => ({ ...s, [k]: v })) }
+  const set = (k: keyof typeof f) => (v: string) => { setDone(false); setServerError(''); setF((s) => ({ ...s, [k]: v })) }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -219,19 +219,30 @@ export function ChangePassword({ onCancel }: { onCancel?: () => void } = {}) {
     if (!f.confirm) next.confirm = 'Confirm your new password.'
     else if (f.confirm !== f.next) next.confirm = 'Passwords do not match.'
     setErrors(next)
+    setServerError('')
     setDone(false)
     if (Object.keys(next).length) return
     setLoading(true)
-    await wait(900)
-    setLoading(false)
-    if (f.cur !== DEMO_PASSWORD) return setErrors({ cur: 'Your current password is incorrect.' })
-    setF({ cur: '', next: '', confirm: '' })
-    setDone(true)
+    try {
+      await authApi.changePassword(f.cur, f.next)
+      setF({ cur: '', next: '', confirm: '' })
+      setDone(true)
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to update password.'
+      if (/current password/i.test(msg)) {
+        setErrors({ cur: msg })
+      } else {
+        setServerError(msg)
+      }
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
-      {done && <Alert tone="success" title="Password changed">Use your new password the next time you sign in. Other active sessions will be signed out.</Alert>}
+      {done && <Alert tone="success" title="Password changed">Your new password has been saved to the database. Use it the next time you sign in.</Alert>}
+      {serverError && <Alert tone="danger" title="Unable to change password">{serverError}</Alert>}
       <PasswordField label="Current password" autoComplete="current-password" value={f.cur} onChange={(e) => set('cur')(e.target.value)} error={errors.cur} />
       <PasswordField label="New password" autoComplete="new-password" value={f.next} onChange={(e) => set('next')(e.target.value)} error={errors.next} />
       <PasswordRules value={f.next} />
